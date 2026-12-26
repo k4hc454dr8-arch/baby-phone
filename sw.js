@@ -1,7 +1,7 @@
 // Toujours la version en ligne si possible ; sinon la copie gardée sur le téléphone.
-const CACHE = 'baby-phone-v9';
+const CACHE = 'baby-phone-v8';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/config.js', 'js/crypto.js', 'js/mqtt.js', 'js/signal.js',
-  'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'js/guard.js', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

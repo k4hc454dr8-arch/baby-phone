@@ -32,7 +32,6 @@ export class Parent {
     this.lastTick = Date.now();
     this.tick = setInterval(() => this._tick(), 500);
     this.stats = setInterval(() => this._flow(), 2000);
-    this._guard();
     this.signal = new Signal('p', (m) => this._message(m), () => this.onUpdate());
     await this.signal.start(code);
     if (this.stopped) { this.signal.close(); return; }
@@ -119,23 +118,6 @@ export class Parent {
     } catch { if (this.pc === pc) this._attempt(); }
   }
 
-  async _guard() {
-    try {
-      const ctx = this.sounds.ctx;
-      await ctx.audioWorklet.addModule('js/guard.js');
-      if (this.stopped) return;
-      const g = new AudioWorkletNode(ctx, 'guard', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
-      g.port.onmessage = (e) => {
-        if (e.data.fire) this.note('Alarme de secours déclenchée');
-        if (e.data.fire && this.alarm && this.alarm.kind !== 'cry') this._hold(3600); // la sirène normale sonne déjà
-      };
-      g.connect(ctx.destination);
-      this.guard = g;
-      this.input?.connect(g);
-    } catch { this.note('Alarme de secours indisponible sur ce téléphone'); }
-  }
-  _hold(seconds) { this.guard?.port.postMessage({ hold: seconds }); }
-
   // Deux façons de lire le son : 'web' (même chemin que l'alarme) ou 'balise' (lecteur de la page).
   _route(stream) {
     const ctx = this.sounds.ctx;
@@ -150,7 +132,6 @@ export class Parent {
       this.input = ctx.createMediaStreamSource(stream);
       this.input.connect(this.gain);
       this.input.connect(this.ear);
-      if (this.guard) this.input.connect(this.guard);
     } catch { this.input = null; this.mode = 'balise'; }
     this._volume();
   }
@@ -316,21 +297,14 @@ export class Parent {
     if (this.alarm?.kind === kind || (this.alarm && kind === 'cry')) return; // une panne passe avant les pleurs
     this.alarm = { kind, since: Date.now() };
     this.note(text);
-    if (kind !== 'cry') this._hold(3600);
     this.sounds.play(kind === 'cry' ? 'chime' : 'siren');
   }
-  _clear() {
-    if (this.alarm && this.alarm.kind !== 'cry') this._hold(0);
-    this.alarm = null;
-    this.sounds.stop();
-  }
+  _clear() { this.alarm = null; this.sounds.stop(); }
 
   acknowledge() {
     if (!this.alarm) return;
     this.snoozed[this.alarm.kind] = Date.now() + (this.alarm.kind === 'cry' ? 60000 : T.snooze);
-    const pause = this.alarm.kind !== 'cry';
     this._clear();
-    if (pause) this._hold(T.snooze / 1000);
     this.onUpdate();
   }
 
@@ -349,7 +323,6 @@ export class Parent {
     clearTimeout(this.testing);
     this._hangup();
     this._endUnlock();
-    this.guard?.port.postMessage({ stop: true });
     this.signal?.close();
     this.sounds?.close();
     this.audio.srcObject = null;
