@@ -2,11 +2,13 @@
 import { SENS, T } from './config.js';
 import { randomId } from './crypto.js';
 import { Signal, gathered, iceConfig, kinds, sameBox } from './signal.js';
+import { Siren } from './siren.js';
 import { Sounds } from './sound.js';
 
 export class Parent {
-  constructor(audio, onUpdate) {
+  constructor(audio, sirenAudio, onUpdate) {
     this.audio = audio;
+    this.sirenAudio = sirenAudio;
     this.onUpdate = onUpdate;
     this.state = 'search'; // search → live → lost → live…
     this.alarm = null;     // { kind: 'lost' | 'mic' | 'cry', since }
@@ -26,6 +28,8 @@ export class Parent {
   // À appeler depuis un appui sur un bouton (obligatoire pour le son).
   async start(code) {
     this.sounds = new Sounds();
+    this.siren = new Siren(this.sirenAudio);
+    this._controls();
     // Lance tout de suite un son vide : l'iPhone n'autorise la lecture que pendant l'appui.
     this.audio.srcObject = this.sounds.silence();
     this.audio.play()?.catch(() => {});
@@ -118,6 +122,20 @@ export class Parent {
     } catch { if (this.pc === pc) this._attempt(); }
   }
 
+  // Empêche les boutons pause de l'écran verrouillé d'arrêter l'écoute sans qu'on s'en rende compte.
+  _controls() {
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Écoute de la chambre', artist: 'Baby Phone' });
+      for (const a of ['play', 'pause', 'stop']) navigator.mediaSession.setActionHandler(a, () => { this.playSound(); this.siren.tick(); });
+    } catch { /* non disponible */ }
+  }
+  // Une seule porte pour les alarmes : lecteur audio d'abord, et l'autre moteur de son s'il est arrêté.
+  _ring(kind) {
+    this.siren.ring(kind);
+    if (this.siren.ok) this.sounds.stop(); else this.sounds.play(kind);
+  }
+  _quiet() { this.siren.quiet(); this.sounds.stop(); }
+
   // Deux façons de lire le son : 'web' (même chemin que l'alarme) ou 'balise' (lecteur de la page).
   _route(stream) {
     const ctx = this.sounds.ctx;
@@ -136,8 +154,10 @@ export class Parent {
     this._volume();
   }
   _volume() {
-    if (this.gain) this.gain.gain.value = this.mode === 'web' && !this.muted ? 1.5 : 0;
-    this.audio.muted = this.mode === 'web' || this.muted;
+    // Hors de la page, l'iPhone coupe la lecture « web » : on passe alors par la balise.
+    const web = this.mode === 'web' && this.sounds?.ok && document.visibilityState === 'visible';
+    if (this.gain) this.gain.gain.value = web && !this.muted ? 1.5 : 0;
+    if (this.audio.muted !== (web || this.muted)) this.audio.muted = web || this.muted;
   }
   setMuted(m) { this.muted = m; this._volume(); }
   setMode(m) { this.mode = m; this._volume(); this.touch(); }
@@ -262,6 +282,9 @@ export class Parent {
     const now = Date.now();
     const gap = now - this.lastTick;
     this.lastTick = now;
+    this._volume();
+    this.siren.tick();
+    if (this.alarm) this._ring(this.alarm.kind === 'cry' ? 'chime' : 'siren');
     if (gap > 5000) { // l'iPhone avait endormi la page
       this.sleptFor = gap;
       this.sleptAt = now;
@@ -297,9 +320,9 @@ export class Parent {
     if (this.alarm?.kind === kind || (this.alarm && kind === 'cry')) return; // une panne passe avant les pleurs
     this.alarm = { kind, since: Date.now() };
     this.note(text);
-    this.sounds.play(kind === 'cry' ? 'chime' : 'siren');
+    this._ring(kind === 'cry' ? 'chime' : 'siren');
   }
-  _clear() { this.alarm = null; this.sounds.stop(); }
+  _clear() { this.alarm = null; this._quiet(); }
 
   acknowledge() {
     if (!this.alarm) return;
@@ -311,9 +334,9 @@ export class Parent {
   test() {
     if (this.alarm) return;
     this.sounds.resume();
-    this.sounds.play('siren');
+    this._ring('siren');
     clearTimeout(this.testing);
-    this.testing = setTimeout(() => { if (!this.alarm) this.sounds.stop(); }, 3000);
+    this.testing = setTimeout(() => { if (!this.alarm) this._quiet(); }, 3000);
   }
 
   stop() {
@@ -324,6 +347,7 @@ export class Parent {
     this._hangup();
     this._endUnlock();
     this.signal?.close();
+    this.siren?.close();
     this.sounds?.close();
     this.audio.srcObject = null;
   }

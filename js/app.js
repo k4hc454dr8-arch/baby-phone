@@ -172,11 +172,11 @@ $('ready-go').onclick = async () => {
   if (run) return;
   $('ready-go').disabled = true;
   text('ready-error', '');
-  const mine = role === 'b' ? new Baby(drawBaby) : new Parent($('p-audio'), drawParent);
+  const mine = role === 'b' ? new Baby(drawBaby) : new Parent($('p-audio'), $('p-siren'), drawParent);
   run = mine;
   history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.relayAccess = readRelay(); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') === 'balise' ? 'balise' : 'web'; setMute(false); }
+    if (role === 'p') { mine.relayAccess = readRelay(); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); }
     const started = mine.start(code);
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
