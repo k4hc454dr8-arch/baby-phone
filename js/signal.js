@@ -1,5 +1,5 @@
 // Rendez-vous entre les deux téléphones : messages chiffrés, envoyés par plusieurs chemins à la fois.
-import { BROKERS, ICE_POLICY, RELAY, STUN, T } from './config.js';
+import { BROKERS, ICE_POLICY, STUN, T } from './config.js';
 import { openRoom, seal, unseal } from './crypto.js';
 import { Mqtt } from './mqtt.js';
 
@@ -48,16 +48,31 @@ export class Signal {
   close() { this.closed = true; this.links.forEach((l) => l.close()); }
 }
 
-// Réglages de liaison, avec un laissez-passer temporaire (3 jours) pour le relais de secours.
-export async function iceConfig() {
+const TURN_URL = /^turns?:[a-z0-9.-]+(:\d{1,5})?(\?transport=(udp|tcp))?$/i;
+
+// Vérifie les accès d'un relais (ils viennent d'un texte collé ou d'un message chiffré du parent).
+export function cleanRelay(r) {
+  if (!r || !Array.isArray(r.urls) || typeof r.username !== 'string' || typeof r.credential !== 'string') return null;
+  const urls = [...new Set(r.urls.filter((u) => typeof u === 'string' && u.length < 200 && TURN_URL.test(u)))].slice(0, 5);
+  if (!urls.length || !r.username || !r.credential || r.username.length > 300 || r.credential.length > 300) return null;
+  return { urls, username: r.username, credential: r.credential };
+}
+
+// Retrouve les accès dans le texte copié depuis le site du relais, sans jamais l'exécuter.
+export function parseRelay(text) {
+  const t = String(text ?? '').slice(0, 5000);
+  const pick = (k) => new RegExp(`["']?(?:${k})["']?\\s*[:=]\\s*["']([^"']+)["']`, 'i').exec(t)?.[1];
+  return cleanRelay({
+    urls: t.match(/turns?:[a-z0-9.-]+(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?/gi) ?? [],
+    username: pick('username'),
+    credential: pick('credential|password'),
+  });
+}
+
+// La liaison directe passe toujours en premier ; le relais ne sert que si elle échoue.
+export function iceConfig(relay) {
   const iceServers = [{ urls: STUN }];
-  if (RELAY.urls.length) try {
-    const enc = new TextEncoder();
-    const username = String(Math.floor(Date.now() / 1000) + 3 * 86400);
-    const key = await crypto.subtle.importKey('raw', enc.encode(RELAY.secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(username)));
-    iceServers.push({ urls: RELAY.urls, username, credential: btoa(String.fromCharCode(...sig)) });
-  } catch { /* sans relais : liaison directe seulement */ }
+  if (relay) iceServers.push(relay);
   return { iceServers, iceTransportPolicy: ICE_POLICY };
 }
 

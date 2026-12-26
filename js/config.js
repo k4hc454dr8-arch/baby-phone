@@ -10,8 +10,6 @@ export const BROKERS = [
 // Aide les téléphones à connaître leur adresse. Le son n'y passe pas.
 export const STUN = ['stun:stun.cloudflare.com:3478'];
 
-// Relais de secours : aucun pour l'instant (les relais publics gratuits ne répondaient pas et ralentissaient la liaison).
-export const RELAY = { urls: [], secret: '' };
 export const ICE_POLICY = 'all';
 
 export const T = {

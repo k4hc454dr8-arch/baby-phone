@@ -19,6 +19,7 @@ export class Parent {
     this.stopped = false;
     this.muted = false;
     this.mode = 'web';
+    this.relayAccess = null;
     this.diag = { offers: 0, fails: 0, mine: '-', theirs: '-', box: '?', ice: '-' };
   }
 
@@ -55,7 +56,7 @@ export class Parent {
     const pid = randomId();
     this.pid = pid;
     this.attemptAt = Date.now();
-    const call = () => { if (this.pid === pid && !this.cid) this.signal.send({ t: 'call', pid }); };
+    const call = () => { if (this.pid === pid && !this.cid) this.signal.send({ t: 'call', pid, relay: this.relayAccess }); };
     call();
     this.caller = setInterval(call, T.callEvery);
   }
@@ -82,9 +83,7 @@ export class Parent {
     clearInterval(this.caller);
     this.attemptAt = Date.now();
     const pid = this.pid;
-    const conf = await iceConfig();
-    if (this.stopped || this.pid !== pid) return;
-    const pc = new RTCPeerConnection(conf);
+    const pc = new RTCPeerConnection(iceConfig(this.relayAccess));
     this.pc = pc;
     pc.oniceconnectionstatechange = () => {
       if (this.pc !== pc) return;

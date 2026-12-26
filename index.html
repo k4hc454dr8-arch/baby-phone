@@ -61,7 +61,19 @@
     <button class="main" id="ready-go"></button>
     <button class="main alt" id="ready-install" hidden>Installer sur ce téléphone</button>
     <button class="link" id="ready-pair">Lien et code de liaison</button>
+    <button class="link" id="ready-relay">Relais de secours</button>
     <button class="link" id="ready-role">Changer le rôle de ce téléphone</button>
+  </section>
+
+  <section id="s-relay" hidden>
+    <h1>Relais de secours</h1>
+    <p>Sert quand le Wi-Fi empêche les deux téléphones de se joindre. Colle ici tout le bloc copié sur le site du relais.</p>
+    <textarea id="relay-in" rows="8" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Accès du relais"></textarea>
+    <p class="error" id="relay-state" role="alert"></p>
+    <button class="main" id="relay-ok">Enregistrer</button>
+    <button class="main alt" id="relay-back">Retour</button>
+    <button class="link" id="relay-del" hidden>Supprimer le relais</button>
+    <p class="small">Ces accès restent sur ce téléphone et partent chiffrés vers celui de la chambre. Le relais transporte le son chiffré, sans pouvoir l'écouter.</p>
   </section>
 
   <section id="s-baby" hidden>

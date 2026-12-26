@@ -2,6 +2,7 @@ import { cleanCode, newCode, prettyCode } from './crypto.js';
 import { SENS } from './config.js';
 import { Baby } from './baby.js';
 import { Parent } from './parent.js';
+import { cleanRelay, parseRelay } from './signal.js';
 import { Wake } from './wake.js';
 import qrcode from '../vendor/qrcode.mjs';
 
@@ -86,6 +87,7 @@ function ready() {
   $('ready-go').disabled = false;
   text('ready-pair', baby ? 'Changer le code de liaison' : 'Lien et code de liaison');
   $('ready-install').hidden = !installPrompt;
+  $('ready-relay').hidden = baby;
   show('s-ready');
 }
 
@@ -174,7 +176,7 @@ $('ready-go').onclick = async () => {
   run = mine;
   history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') === 'balise' ? 'balise' : 'web'; setMute(false); }
+    if (role === 'p') { mine.relayAccess = readRelay(); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') === 'balise' ? 'balise' : 'web'; setMute(false); }
     const started = mine.start(code);
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
@@ -290,6 +292,24 @@ $('p-test').onclick = () => run?.test?.();
 $('p-ack').onclick = () => run?.acknowledge?.();
 document.addEventListener('pointerup', () => run?.touch?.());
 
+function readRelay() { try { return cleanRelay(JSON.parse(store.get('relay') || 'null')); } catch { return null; } }
+$('ready-relay').onclick = () => {
+  $('relay-in').value = '';
+  text('relay-state', readRelay() ? 'Un relais est déjà enregistré sur ce téléphone.' : '');
+  $('relay-del').hidden = !readRelay();
+  show('s-relay');
+};
+$('relay-ok').onclick = () => {
+  const r = parseRelay($('relay-in').value);
+  if (!r) { text('relay-state', "Je ne trouve pas l'adresse, le nom et le mot de passe dans ce texte. Copie tout le bloc, puis recolle-le."); return; }
+  store.set('relay', JSON.stringify(r));
+  $('relay-in').value = '';
+  ready();
+  text('ready-error', 'Relais enregistré.');
+};
+$('relay-del').onclick = () => { store.set('relay', 'null'); ready(); };
+$('relay-back').onclick = ready;
+
 function readLog() {
   try {
     const l = JSON.parse(store.get('log') || '[]');
@@ -320,7 +340,7 @@ function drawParent() {
   if (run.blocked || !run.sounds?.ok) w.push("Le son est bloqué par le téléphone : touche l'écran pour le remettre.");
   if (run.sleptAt && Date.now() - run.sleptAt < 60000) w.push("L'écoute s'est arrêtée pendant que le téléphone était en veille ou sur une autre appli.");
   if (!live && !run.signal?.online) w.push('Pas de connexion Internet, ou service de liaison injoignable.');
-  else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Appuie sur « Débloquer la liaison ».");
+  else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. " + (run.key || run.relayAccess ? "Je continue d'essayer." : 'Appuie sur « Débloquer la liaison ».'));
   else if (run.state === 'search') w.push("Vérifie que l'appli est démarrée dans la chambre et que le repère est le même sur les deux écrans.");
   if (live && run.visible === false) w.push("L'appli n'est plus au premier plan dans la chambre : le son peut se couper.");
   if (live && run.lowBattery) w.push('Batterie faible dans la chambre, et téléphone non branché.');

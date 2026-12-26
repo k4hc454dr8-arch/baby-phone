@@ -1,7 +1,7 @@
 // Téléphone de la chambre : écoute le micro et envoie le son au parent.
 import { T } from './config.js';
 import { randomId } from './crypto.js';
-import { Signal, gathered, iceConfig, kinds, sameBox } from './signal.js';
+import { Signal, cleanRelay, gathered, iceConfig, kinds, sameBox } from './signal.js';
 
 const MAX_PEERS = 4;
 
@@ -9,7 +9,6 @@ export class Baby {
   constructor(onUpdate) {
     this.onUpdate = onUpdate;
     this.peers = new Map();
-    this.inviting = new Set();
     this.stopped = false;
     this.diag = { calls: 0, answers: 0, mine: '-', theirs: '-', box: '?', ice: '-' };
     this.micOk = false;
@@ -117,7 +116,7 @@ export class Baby {
     if (m.t === 'call') {
       this.diag.calls++;
       const p = this.peers.get(m.pid);
-      if (!p) await this._invite(m.pid);
+      if (!p) await this._invite(m.pid, cleanRelay(m.relay));
       else if (p.offer && p.pc.signalingState === 'have-local-offer') this.signal.send(p.offer);
     } else if (m.t === 'answer') {
       const p = this.peers.get(m.pid);
@@ -130,19 +129,14 @@ export class Baby {
     }
   }
 
-  async _invite(pid) {
+  async _invite(pid, relay) {
     // Trop de demandes : on retire d'abord celle qui n'est pas vraiment reliée.
     if (this.peers.size >= MAX_PEERS) {
       const idle = [...this.peers].find(([, p]) => p.dc.readyState !== 'open');
       if (!idle) return;
       this._close(idle[0]);
     }
-    if (this.inviting.has(pid)) return;
-    this.inviting.add(pid);
-    const conf = await iceConfig();
-    this.inviting.delete(pid);
-    if (this.stopped || this.peers.has(pid)) return;
-    const pc = new RTCPeerConnection(conf);
+    const pc = new RTCPeerConnection(iceConfig(relay));
     const dc = pc.createDataChannel('beat', { ordered: false, maxRetransmits: 0 });
     const p = { pc, dc, cid: randomId(), lastPing: Date.now() };
     this.peers.set(pid, p);
