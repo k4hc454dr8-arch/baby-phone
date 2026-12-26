@@ -294,16 +294,21 @@ document.addEventListener('pointerup', () => run?.touch?.());
 
 function readRelay() { try { return cleanRelay(JSON.parse(store.get('relay') || 'null')); } catch { return null; } }
 $('ready-relay').onclick = () => {
-  $('relay-in').value = '';
+  $('relay-in').value = $('relay-pw').value = '';
   text('relay-state', readRelay() ? 'Un relais est déjà enregistré sur ce téléphone.' : '');
   $('relay-del').hidden = !readRelay();
   show('s-relay');
 };
 $('relay-ok').onclick = () => {
-  const r = parseRelay($('relay-in').value);
-  if (!r) { text('relay-state', "Je ne trouve pas l'adresse, le nom et le mot de passe dans ce texte. Copie tout le bloc, puis recolle-le."); return; }
+  const r = parseRelay($('relay-in').value, $('relay-pw').value);
+  if (!r) {
+    const noPw = parseRelay($('relay-in').value, 'x'); // tout est bon sauf le mot de passe ?
+    text('relay-state', noPw ? 'Il manque le mot de passe : copie-le sur le site du relais et colle-le dans la petite case.'
+      : "Je ne trouve pas l'adresse et le nom dans ce texte. Copie tout le bloc, puis recolle-le.");
+    return;
+  }
   store.set('relay', JSON.stringify(r));
-  $('relay-in').value = '';
+  $('relay-in').value = $('relay-pw').value = '';
   ready();
   text('ready-error', 'Relais enregistré.');
 };

@@ -58,14 +58,17 @@ export function cleanRelay(r) {
   return { urls, username: r.username, credential: r.credential };
 }
 
+// Le site du relais met parfois « <PASSWORD> » ou des points à la place du vrai mot de passe.
+const realPassword = (p) => (p && !/[<>•*]|^password$/i.test(p) ? p : undefined);
+
 // Retrouve les accès dans le texte copié depuis le site du relais, sans jamais l'exécuter.
-export function parseRelay(text) {
+export function parseRelay(text, password) {
   const t = String(text ?? '').slice(0, 5000);
   const pick = (k) => new RegExp(`["']?(?:${k})["']?\\s*[:=]\\s*["']([^"']+)["']`, 'i').exec(t)?.[1];
   return cleanRelay({
     urls: t.match(/turns?:[a-z0-9.-]+(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?/gi) ?? [],
     username: pick('username'),
-    credential: pick('credential|password'),
+    credential: String(password ?? '').trim() || realPassword(pick('credential|password')),
   });
 }
 
