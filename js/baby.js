@@ -33,6 +33,15 @@ export class Baby {
     limit.ratio.value = 12;
     this.out = this.ctx.createMediaStreamDestination();
     this.meter.connect(gain).connect(limit).connect(this.out);
+    // Souffle très faible (−60 dB), pour que le parent sache distinguer une chambre calme d'une coupure.
+    const len = this.ctx.sampleRate * 2;
+    const hiss = this.ctx.createBufferSource();
+    hiss.buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const h = hiss.buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) h[i] = (Math.random() - 0.5) * 0.0035;
+    hiss.loop = true;
+    hiss.connect(this.out);
+    hiss.start();
     try {
       await this._mic();
       await resumed;
