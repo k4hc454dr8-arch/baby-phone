@@ -170,7 +170,7 @@ $('ready-go').onclick = async () => {
   text('ready-error', '');
   const mine = role === 'b' ? new Baby(drawBaby) : new Parent($('p-audio'), drawParent);
   run = mine;
-  history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
+  history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
     if (role === 'p') { mine.sens = readSens(); setMute(false); }
     const started = mine.start(code);
