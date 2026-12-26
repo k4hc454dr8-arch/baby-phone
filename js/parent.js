@@ -242,6 +242,7 @@ export class Parent {
     if (this.state !== 'live') {
       this.note(this.state === 'lost' ? 'Liaison rétablie' : 'Relié à la chambre');
       this.state = 'live';
+      this.liveAt = now;
       this.packets = null;
       this._endUnlock();
       this.flowAt = now;
@@ -266,7 +267,9 @@ export class Parent {
     this.recent.push(this.level >= SENS[this.sens]);
     if (this.recent.length > 6) this.recent.shift();
     if (this.level >= SENS[this.sens]) this.loudAt = now;
-    if (this.recent.filter(Boolean).length >= 4) this._raise('cry', 'Bruit fort dans la chambre');
+    // Rien pendant les 15 premières secondes : on vient de manipuler les téléphones, il y a toujours du bruit.
+    const settled = now - this.liveAt > 15000;
+    if (settled && this.recent.filter(Boolean).length >= 4) this._raise('cry', 'Bruit fort dans la chambre');
     else if (this.alarm?.kind === 'cry' && now - this.loudAt > 15000) this._clear();
     this.onUpdate();
   }
