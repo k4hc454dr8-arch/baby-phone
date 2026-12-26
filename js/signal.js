@@ -1,5 +1,5 @@
 // Rendez-vous entre les deux téléphones : messages chiffrés, envoyés par plusieurs chemins à la fois.
-import { BROKERS, ICE_POLICY, RELAY, RELAY2, STUN, T } from './config.js';
+import { BROKERS, ICE_POLICY, RELAY, STUN, T } from './config.js';
 import { openRoom, seal, unseal } from './crypto.js';
 import { Mqtt } from './mqtt.js';
 
@@ -50,8 +50,8 @@ export class Signal {
 
 // Réglages de liaison, avec un laissez-passer temporaire (3 jours) pour le relais de secours.
 export async function iceConfig() {
-  const iceServers = [{ urls: STUN }, RELAY2];
-  try {
+  const iceServers = [{ urls: STUN }];
+  if (RELAY.urls.length) try {
     const enc = new TextEncoder();
     const username = String(Math.floor(Date.now() / 1000) + 3 * 86400);
     const key = await crypto.subtle.importKey('raw', enc.encode(RELAY.secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);

@@ -13,6 +13,7 @@ export class Parent {
     this.level = -100;
     this.sens = 2;
     this.log = [];
+    this.onNote = null;
     this.recent = [];
     this.snoozed = {};
     this.stopped = false;
@@ -33,17 +34,22 @@ export class Parent {
     this.signal = new Signal('p', (m) => this._message(m), () => this.onUpdate());
     await this.signal.start(code);
     if (this.stopped) { this.signal.close(); return; }
+    this.note(`Écoute lancée, repère ${this.signal.mark}`);
     this._attempt();
   }
 
   note(text) {
     this.log.unshift({ at: Date.now(), text });
-    this.log.length = Math.min(this.log.length, 30);
+    this.log.length = Math.min(this.log.length, 40);
+    this.onNote?.(this.log);
   }
 
   // --- Liaison ---
   _attempt() {
-    if (this.cid) this.diag.fails++; // la chambre avait répondu, mais la liaison directe n'a pas abouti
+    if (this.cid && this.state !== 'live') { // la chambre avait répondu, mais la liaison n'a pas abouti
+      this.diag.fails++;
+      this.note(`Échec ${this.diag.fails} : ${this.diag.mine}/${this.diag.theirs}, ${this.pc?.connectionState ?? 'rien'}`);
+    }
     this._hangup();
     if (this.stopped) return;
     const pid = randomId();
@@ -72,6 +78,7 @@ export class Parent {
     this.cid = m.cid;
     this.diag.offers++;
     this.diag.theirs = kinds(m.sdp);
+    this.note('La chambre a répondu');
     clearInterval(this.caller);
     this.attemptAt = Date.now();
     const pid = this.pid;
@@ -79,7 +86,11 @@ export class Parent {
     if (this.stopped || this.pid !== pid) return;
     const pc = new RTCPeerConnection(conf);
     this.pc = pc;
-    pc.oniceconnectionstatechange = () => { this.diag.ice = pc.iceConnectionState; };
+    pc.oniceconnectionstatechange = () => {
+      if (this.pc !== pc) return;
+      this.diag.ice = pc.iceConnectionState;
+      this.note(`Passage direct : ${pc.iceConnectionState}`);
+    };
     pc.ontrack = (e) => {
       const stream = e.streams[0] || new MediaStream([e.track]);
       this.audio.srcObject = stream;
@@ -89,6 +100,7 @@ export class Parent {
     pc.ondatachannel = (e) => {
       const dc = e.channel;
       this.dc = dc;
+      this.note('Canal ouvert');
       dc.onmessage = (x) => { if (this.pc === pc) this._beat(x.data); };
     };
     pc.onconnectionstatechange = () => {
@@ -140,6 +152,29 @@ export class Parent {
     return Math.max(-100, Math.round(10 * Math.log10(sum / this.earData.length + 1e-10)));
   }
 
+  // Safari cache l'adresse de l'iPhone tant que le micro n'est pas autorisé, et ça peut bloquer la liaison.
+  // On allume le micro le temps de se relier ; rien n'est écouté ni envoyé, puis on l'éteint.
+  async unlock() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* ancien iPhone */ }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (this.stopped || this.state === 'live') { s.getTracks().forEach((t) => t.stop()); this._endUnlock(); return; }
+      this.key = s;
+      this.note('Déblocage : micro autorisé');
+    } catch (e) {
+      this.note(`Déblocage refusé (${e?.name ?? 'erreur'})`);
+      this._endUnlock();
+      return;
+    }
+    this._attempt();
+    this.onUpdate();
+  }
+  _endUnlock() {
+    this.key?.getTracks().forEach((t) => t.stop());
+    this.key = null;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* ancien iPhone */ }
+  }
+
   playSound() {
     const p = this.audio.play();
     p?.then(() => { this.blocked = false; this.onUpdate(); }, (e) => {
@@ -165,6 +200,7 @@ export class Parent {
       this.note(this.state === 'lost' ? 'Liaison rétablie' : 'Relié à la chambre');
       this.state = 'live';
       this.packets = null;
+      this._endUnlock();
       this.flowAt = now;
       this.recent = [];
       this.micBadAt = this.pausedAt = null;
@@ -249,7 +285,8 @@ export class Parent {
         else if (this.alarm?.kind === 'mic') { this.note('Le son est revenu'); this._clear(); }
       }
     } else {
-      if (now - this.attemptAt > T.attemptMax) this._attempt();
+      const almost = ['connected', 'completed'].includes(this.pc?.iceConnectionState);
+      if (now - this.attemptAt > T.attemptMax * (almost ? 2 : 1)) this._attempt();
       if (this.state === 'lost' && now - this.lostAt > T.alarmAfter) this._raise('lost', 'Alarme : la chambre ne répond plus');
     }
     this.onUpdate();
@@ -286,6 +323,7 @@ export class Parent {
     clearInterval(this.stats);
     clearTimeout(this.testing);
     this._hangup();
+    this._endUnlock();
     this.signal?.close();
     this.sounds?.close();
     this.audio.srcObject = null;

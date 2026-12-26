@@ -10,21 +10,8 @@ export const BROKERS = [
 // Aide les téléphones à connaître leur adresse. Le son n'y passe pas.
 export const STUN = ['stun:stun.cloudflare.com:3478'];
 
-// Relais de secours (Open Relay, public et gratuit) : utilisé seulement si le Wi-Fi bloque la liaison directe.
-// Il transporte le son chiffré de bout en bout et ne peut pas l'écouter. Cette clé est publiée par le service pour tous.
-export const RELAY = {
-  urls: [
-    'turn:staticauth.openrelay.metered.ca:80',
-    'turn:staticauth.openrelay.metered.ca:443?transport=tcp',
-    'turns:staticauth.openrelay.metered.ca:443?transport=tcp',
-  ],
-  secret: 'openrelayprojectsecret',
-};
-export const RELAY2 = {
-  urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443?transport=tcp'],
-  username: 'openrelayproject',
-  credential: 'openrelayproject',
-};
+// Relais de secours : aucun pour l'instant (les relais publics gratuits ne répondaient pas et ralentissaient la liaison).
+export const RELAY = { urls: [], secret: '' };
 export const ICE_POLICY = 'all';
 
 export const T = {
@@ -34,7 +21,7 @@ export const T = {
   audioDead: 8000,    // plus aucun son reçu pendant 8 s : panne
   callEvery: 2500,
   attemptMax: 20000,
-  gather: 5000,       // temps laissé pour trouver les chemins possibles
+  gather: 3000,       // temps laissé pour trouver les chemins possibles
   pending: 30000,
   peerSilent: 15000,
   snooze: 120000,     // après « J'ai compris », ça resonne si rien n'a changé

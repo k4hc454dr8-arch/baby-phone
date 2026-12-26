@@ -78,6 +78,8 @@ function ready() {
       "Monte le volume. Une fois l'écoute lancée, appuie sur « Tester l'alarme ».",
       "L'appli aide à entendre. Elle ne surveille pas la respiration et ne remplace pas un adulte à proximité."];
   if (isApple && !baby && installed) list.unshift("Ouvre plutôt cette page dans Safari : depuis l'écran d'accueil, l'iPhone peut couper le son.");
+  if (/CriOS|FxiOS|EdgiOS|OPiOS|Brave/.test(navigator.userAgent) && !baby) list.unshift("Sur iPhone, utilise Safari : les autres navigateurs peuvent bloquer la liaison.");
+  if (navigator.brave && baby) list.unshift('Brave peut bloquer la liaison : ouvre plutôt cette page dans Chrome.');
   $('ready-list').replaceChildren(...list.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   text('ready-error', '');
   text('ready-go', baby ? 'Commencer' : 'Écouter la chambre');
@@ -172,7 +174,7 @@ $('ready-go').onclick = async () => {
   run = mine;
   history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.sens = readSens(); mine.mode = store.get('mode') === 'balise' ? 'balise' : 'web'; setMute(false); }
+    if (role === 'p') { mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') === 'balise' ? 'balise' : 'web'; setMute(false); }
     const started = mine.start(code);
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
@@ -247,7 +249,7 @@ function drawBaby() {
   const w = [];
   if (!run.micOk) w.push("Le micro n'envoie rien. Une autre appli l'utilise peut-être.");
   if (!n && !run.signal?.online) w.push('Pas de connexion Internet : elle est nécessaire pour trouver le parent.');
-  if (run.battery && !run.battery.charging) w.push("Le téléphone n'est pas branché.");
+  if (run.battery && !run.battery.charging) w.push('Chargeur non branché.');
   if (!wakeOk) w.push("L'écran risque de s'éteindre. Dans les réglages, mets la mise en veille au maximum.");
   text('b-warn', w.join('\n'));
   const d = run.diag;
@@ -288,7 +290,15 @@ $('p-test').onclick = () => run?.test?.();
 $('p-ack').onclick = () => run?.acknowledge?.();
 document.addEventListener('pointerup', () => run?.touch?.());
 
-const hour = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+function readLog() {
+  try {
+    const l = JSON.parse(store.get('log') || '[]');
+    return Array.isArray(l) ? l.filter((x) => Number.isFinite(x?.at) && typeof x.text === 'string').slice(0, 40) : [];
+  } catch { return []; }
+}
+$('p-unlock').onclick = () => { if (run instanceof Parent) run.unlock(); };
+
+const hour = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 let logTop = null;
 
 function drawParent() {
@@ -310,7 +320,7 @@ function drawParent() {
   if (run.blocked || !run.sounds?.ok) w.push("Le son est bloqué par le téléphone : touche l'écran pour le remettre.");
   if (run.sleptAt && Date.now() - run.sleptAt < 60000) w.push("L'écoute s'est arrêtée pendant que le téléphone était en veille ou sur une autre appli.");
   if (!live && !run.signal?.online) w.push('Pas de connexion Internet, ou service de liaison injoignable.');
-  else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Je continue d'essayer, en direct et par le relais.");
+  else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Appuie sur « Débloquer la liaison ».");
   else if (run.state === 'search') w.push("Vérifie que l'appli est démarrée dans la chambre et que le repère est le même sur les deux écrans.");
   if (live && run.visible === false) w.push("L'appli n'est plus au premier plan dans la chambre : le son peut se couper.");
   if (live && run.lowBattery) w.push('Batterie faible dans la chambre, et téléphone non branché.');
@@ -318,6 +328,7 @@ function drawParent() {
   text('p-warn', w.join('\n'));
   const d = run.diag;
   $('p-mode').hidden = !live;
+  $('p-unlock').hidden = live || !run.diag.fails || Boolean(run.key);
   text('p-diag', live ? `${run.relay ? 'Par relais' : 'En direct'} · son reçu ${run.heard} dB · lecture ${run.mode === 'web' ? 'A' : 'B'} · ${run.sounds.ctx.state}` : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · offres ${d.offers} · échecs ${d.fails} · ${d.mine}/${d.theirs} · box ${d.box} · ${d.ice}`);
 
   if (run.log[0] !== logTop) {
