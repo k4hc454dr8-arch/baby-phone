@@ -251,7 +251,7 @@ function drawBaby() {
   if (!wakeOk) w.push("L'écran risque de s'éteindre. Dans les réglages, mets la mise en veille au maximum.");
   text('b-warn', w.join('\n'));
   const d = run.diag;
-  text('b-diag', n ? '' : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · appels ${d.calls} · réponses ${d.answers} · ${d.mine}/${d.theirs} · ${d.ice}`);
+  text('b-diag', n ? '' : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · appels ${d.calls} · réponses ${d.answers} · ${d.mine}/${d.theirs} · box ${d.box} · ${d.ice}`);
 }
 
 // --- Écran parent ---
@@ -310,7 +310,7 @@ function drawParent() {
   if (run.blocked || !run.sounds?.ok) w.push("Le son est bloqué par le téléphone : touche l'écran pour le remettre.");
   if (run.sleptAt && Date.now() - run.sleptAt < 60000) w.push("L'écoute s'est arrêtée pendant que le téléphone était en veille ou sur une autre appli.");
   if (!live && !run.signal?.online) w.push('Pas de connexion Internet, ou service de liaison injoignable.');
-  else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Vérifie qu'ils sont sur le même Wi-Fi, sans VPN.");
+  else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Je continue d'essayer, en direct et par le relais.");
   else if (run.state === 'search') w.push("Vérifie que l'appli est démarrée dans la chambre et que le repère est le même sur les deux écrans.");
   if (live && run.visible === false) w.push("L'appli n'est plus au premier plan dans la chambre : le son peut se couper.");
   if (live && run.lowBattery) w.push('Batterie faible dans la chambre, et téléphone non branché.');
@@ -318,7 +318,7 @@ function drawParent() {
   text('p-warn', w.join('\n'));
   const d = run.diag;
   $('p-mode').hidden = !live;
-  text('p-diag', live ? `Son reçu ${run.heard} dB · lecture ${run.mode === 'web' ? 'A' : 'B'} · ${run.sounds.ctx.state}` : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · offres ${d.offers} · échecs ${d.fails} · ${d.mine}/${d.theirs} · ${d.ice}`);
+  text('p-diag', live ? `${run.relay ? 'Par relais' : 'En direct'} · son reçu ${run.heard} dB · lecture ${run.mode === 'web' ? 'A' : 'B'} · ${run.sounds.ctx.state}` : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · offres ${d.offers} · échecs ${d.fails} · ${d.mine}/${d.theirs} · box ${d.box} · ${d.ice}`);
 
   if (run.log[0] !== logTop) {
     logTop = run.log[0];

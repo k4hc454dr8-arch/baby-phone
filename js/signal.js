@@ -1,5 +1,5 @@
 // Rendez-vous entre les deux téléphones : messages chiffrés, envoyés par plusieurs chemins à la fois.
-import { BROKERS } from './config.js';
+import { BROKERS, ICE_POLICY, RELAY, RELAY2, STUN, T } from './config.js';
 import { openRoom, seal, unseal } from './crypto.js';
 import { Mqtt } from './mqtt.js';
 
@@ -48,22 +48,46 @@ export class Signal {
   close() { this.closed = true; this.links.forEach((l) => l.close()); }
 }
 
-// Sorte d'adresses proposées (sans les adresses elles-mêmes) : L = locale, C = cachée, P = publique.
+// Réglages de liaison, avec un laissez-passer temporaire (3 jours) pour le relais de secours.
+export async function iceConfig() {
+  const iceServers = [{ urls: STUN }, RELAY2];
+  try {
+    const enc = new TextEncoder();
+    const username = String(Math.floor(Date.now() / 1000) + 3 * 86400);
+    const key = await crypto.subtle.importKey('raw', enc.encode(RELAY.secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(username)));
+    iceServers.push({ urls: RELAY.urls, username, credential: btoa(String.fromCharCode(...sig)) });
+  } catch { /* sans relais : liaison directe seulement */ }
+  return { iceServers, iceTransportPolicy: ICE_POLICY };
+}
+
+const CAND = /a=candidate:\S+ \d+ (\S+) \d+ (\S+) \d+ typ (\S+)/g;
+
+// Sortes de chemins proposés (sans les adresses) : L = local, C = local caché, P = public, R = relais.
 export function kinds(sdp) {
   const k = new Set();
-  for (const m of String(sdp).matchAll(/a=candidate:\S+ \d+ (\S+) \d+ (\S+) \d+ typ (\S+)/g)) {
-    if (m[1].toLowerCase() === 'udp') k.add(m[3] === 'srflx' ? 'P' : m[2].endsWith('.local') ? 'C' : 'L');
+  for (const m of String(sdp).matchAll(CAND)) {
+    if (m[3] === 'relay') k.add('R');
+    else if (m[1].toLowerCase() === 'udp') k.add(m[3] === 'srflx' ? 'P' : m[2].endsWith('.local') ? 'C' : 'L');
   }
   return [...k].sort().join('') || '0';
 }
 
-// Attend que le téléphone ait listé ses adresses réseau (2 s au maximum).
+// Les deux téléphones sortent-ils par la même box ? (IPv4 seulement ; '?' si on ne sait pas)
+export function sameBox(a, b) {
+  const pub = (sdp) => new Set([...String(sdp).matchAll(CAND)].filter((m) => m[3] === 'srflx' && m[2].includes('.')).map((m) => m[2]));
+  const x = pub(a);
+  const y = pub(b);
+  return !x.size || !y.size ? '?' : [...x].some((i) => y.has(i)) ? 'oui' : 'non';
+}
+
+// Attend la liste des chemins. Dès qu'un relais est trouvé, une demi-seconde de plus suffit.
 export function gathered(pc) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((ok) => {
-    const t = setTimeout(ok, 2000);
-    pc.addEventListener('icegatheringstatechange', () => {
-      if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); }
-    });
+    const t = setTimeout(ok, T.gather);
+    const done = () => { clearTimeout(t); ok(); };
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') done(); });
+    pc.addEventListener('icecandidate', (e) => { if (e.candidate && / typ relay/.test(e.candidate.candidate)) setTimeout(done, 500); });
   });
 }

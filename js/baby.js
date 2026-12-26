@@ -1,7 +1,7 @@
 // Téléphone de la chambre : écoute le micro et envoie le son au parent.
-import { ICE, T } from './config.js';
+import { T } from './config.js';
 import { randomId } from './crypto.js';
-import { Signal, gathered, kinds } from './signal.js';
+import { Signal, gathered, iceConfig, kinds, sameBox } from './signal.js';
 
 const MAX_PEERS = 4;
 
@@ -9,8 +9,9 @@ export class Baby {
   constructor(onUpdate) {
     this.onUpdate = onUpdate;
     this.peers = new Map();
+    this.inviting = new Set();
     this.stopped = false;
-    this.diag = { calls: 0, answers: 0, mine: '-', theirs: '-', ice: '-' };
+    this.diag = { calls: 0, answers: 0, mine: '-', theirs: '-', box: '?', ice: '-' };
     this.micOk = false;
     this.level = -100;
     this.peak = -100;
@@ -103,7 +104,7 @@ export class Baby {
 
     for (const [pid, p] of this.peers) {
       const quiet = now - p.lastPing;
-      if (p.pc.connectionState === 'failed' || p.pc.connectionState === 'closed' || quiet > T.peerSilent) this._close(pid);
+      if (p.pc.connectionState === 'failed' || p.pc.connectionState === 'closed' || quiet > (p.dc.readyState === 'open' ? T.peerSilent : T.pending)) this._close(pid);
       else if (p.dc.readyState === 'open') { try { p.dc.send(beat); } catch { /* le parent verra la coupure */ } }
     }
     this.onUpdate();
@@ -124,6 +125,7 @@ export class Baby {
       p.answered = true;
       this.diag.answers++;
       this.diag.theirs = kinds(m.sdp);
+      this.diag.box = sameBox(p.offer?.sdp, m.sdp);
       try { await p.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }); } catch { this._close(m.pid); }
     }
   }
@@ -135,7 +137,12 @@ export class Baby {
       if (!idle) return;
       this._close(idle[0]);
     }
-    const pc = new RTCPeerConnection({ iceServers: ICE });
+    if (this.inviting.has(pid)) return;
+    this.inviting.add(pid);
+    const conf = await iceConfig();
+    this.inviting.delete(pid);
+    if (this.stopped || this.peers.has(pid)) return;
+    const pc = new RTCPeerConnection(conf);
     const dc = pc.createDataChannel('beat', { ordered: false, maxRetransmits: 0 });
     const p = { pc, dc, cid: randomId(), lastPing: Date.now() };
     this.peers.set(pid, p);

@@ -1,7 +1,7 @@
 // Téléphone du parent : reçoit le son, surveille la liaison et sonne en cas de problème.
-import { ICE, SENS, T } from './config.js';
+import { SENS, T } from './config.js';
 import { randomId } from './crypto.js';
-import { Signal, gathered, kinds } from './signal.js';
+import { Signal, gathered, iceConfig, kinds, sameBox } from './signal.js';
 import { Sounds } from './sound.js';
 
 export class Parent {
@@ -18,7 +18,7 @@ export class Parent {
     this.stopped = false;
     this.muted = false;
     this.mode = 'web';
-    this.diag = { offers: 0, fails: 0, mine: '-', theirs: '-', ice: '-' };
+    this.diag = { offers: 0, fails: 0, mine: '-', theirs: '-', box: '?', ice: '-' };
   }
 
   // À appeler depuis un appui sur un bouton (obligatoire pour le son).
@@ -75,7 +75,9 @@ export class Parent {
     clearInterval(this.caller);
     this.attemptAt = Date.now();
     const pid = this.pid;
-    const pc = new RTCPeerConnection({ iceServers: ICE });
+    const conf = await iceConfig();
+    if (this.stopped || this.pid !== pid) return;
+    const pc = new RTCPeerConnection(conf);
     this.pc = pc;
     pc.oniceconnectionstatechange = () => { this.diag.ice = pc.iceConnectionState; };
     pc.ontrack = (e) => {
@@ -99,6 +101,7 @@ export class Parent {
       await gathered(pc);
       if (this.pc !== pc) return;
       this.diag.mine = kinds(pc.localDescription.sdp);
+      this.diag.box = sameBox(pc.localDescription.sdp, m.sdp);
       this.answer = { t: 'answer', pid, cid: m.cid, sdp: pc.localDescription.sdp };
       await this.signal.send(this.answer);
     } catch { if (this.pc === pc) this._attempt(); }
@@ -196,7 +199,13 @@ export class Parent {
     if (this.dc?.readyState === 'open') { try { this.dc.send('.'); } catch { /* coupure vue ailleurs */ } }
     let n = null;
     try {
-      (await pc.getStats()).forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'audio') n = s.packetsReceived; });
+      const all = await pc.getStats();
+      all.forEach((s) => {
+        if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') {
+          this.relay = [s.localCandidateId, s.remoteCandidateId].some((id) => all.get(id)?.candidateType === 'relay');
+        }
+      });
+      all.forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'audio') n = s.packetsReceived; });
     } catch { return; }
     if (this.pc !== pc) return;
     if (n !== null && n !== this.packets) { this.packets = n; this.flowAt = Date.now(); }
