@@ -16,6 +16,8 @@ export class Parent {
     this.recent = [];
     this.snoozed = {};
     this.stopped = false;
+    this.muted = false;
+    this.mode = 'web';
     this.diag = { offers: 0, fails: 0, mine: '-', theirs: '-', ice: '-' };
   }
 
@@ -77,7 +79,9 @@ export class Parent {
     this.pc = pc;
     pc.oniceconnectionstatechange = () => { this.diag.ice = pc.iceConnectionState; };
     pc.ontrack = (e) => {
-      this.audio.srcObject = e.streams[0] || new MediaStream([e.track]);
+      const stream = e.streams[0] || new MediaStream([e.track]);
+      this.audio.srcObject = stream;
+      this._route(stream);
       this.playSound();
     };
     pc.ondatachannel = (e) => {
@@ -98,6 +102,39 @@ export class Parent {
       this.answer = { t: 'answer', pid, cid: m.cid, sdp: pc.localDescription.sdp };
       await this.signal.send(this.answer);
     } catch { if (this.pc === pc) this._attempt(); }
+  }
+
+  // Deux façons de lire le son : 'web' (même chemin que l'alarme) ou 'balise' (lecteur de la page).
+  _route(stream) {
+    const ctx = this.sounds.ctx;
+    this.input?.disconnect();
+    if (!this.gain) {
+      this.gain = ctx.createGain();
+      this.gain.connect(ctx.destination);
+      this.ear = ctx.createAnalyser(); // mesure le son vraiment reçu
+      this.earData = new Float32Array(this.ear.fftSize);
+    }
+    try {
+      this.input = ctx.createMediaStreamSource(stream);
+      this.input.connect(this.gain);
+      this.input.connect(this.ear);
+    } catch { this.input = null; this.mode = 'balise'; }
+    this._volume();
+  }
+  _volume() {
+    if (this.gain) this.gain.gain.value = this.mode === 'web' && !this.muted ? 1.5 : 0;
+    this.audio.muted = this.mode === 'web' || this.muted;
+  }
+  setMuted(m) { this.muted = m; this._volume(); }
+  setMode(m) { this.mode = m; this._volume(); this.touch(); }
+
+  // Niveau du son reçu, en dB (−100 = silence total).
+  get heard() {
+    if (!this.input) return -100;
+    this.ear.getFloatTimeDomainData(this.earData);
+    let sum = 0;
+    for (const v of this.earData) sum += v * v;
+    return Math.max(-100, Math.round(10 * Math.log10(sum / this.earData.length + 1e-10)));
   }
 
   playSound() {

@@ -172,7 +172,7 @@ $('ready-go').onclick = async () => {
   run = mine;
   history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.sens = readSens(); setMute(false); }
+    if (role === 'p') { mine.sens = readSens(); mine.mode = store.get('mode') === 'balise' ? 'balise' : 'web'; setMute(false); }
     const started = mine.start(code);
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
@@ -272,11 +272,18 @@ $('p-sens').oninput = (e) => {
 drawSens(readSens());
 
 function setMute(m) {
-  $('p-audio').muted = m;
+  if (run instanceof Parent) run.setMuted(m);
   $('p-mute').setAttribute('aria-pressed', m);
   text('p-mute', m ? 'Remettre le son' : 'Couper le son');
 }
-$('p-mute').onclick = () => { setMute(!$('p-audio').muted); drawParent(); };
+$('p-mute').onclick = () => { setMute(!run?.muted); drawParent(); };
+$('p-mode').onclick = () => {
+  if (!(run instanceof Parent)) return;
+  const m = run.mode === 'web' ? 'balise' : 'web';
+  store.set('mode', m);
+  run.setMode(m);
+  drawParent();
+};
 $('p-test').onclick = () => run?.test?.();
 $('p-ack').onclick = () => run?.acknowledge?.();
 document.addEventListener('pointerup', () => run?.touch?.());
@@ -293,7 +300,7 @@ function drawParent() {
   $('p-ring').style.setProperty('--l', bar(run.level));
   $('p-level').style.transform = `scaleX(${bar(run.level)})`;
   text('p-state', run.state === 'lost' ? 'Liaison coupée' : a === 'mic' ? 'Plus de son' : a === 'cry' ? 'Bruit dans la chambre'
-    : live ? ($('p-audio').muted ? 'Son coupé, alertes actives' : "J'écoute la chambre") : 'Recherche de la chambre');
+    : live ? (run.muted ? 'Son coupé, alertes actives' : "J'écoute la chambre") : 'Recherche de la chambre');
   $('p-ack').hidden = !a;
   const pct = run.battery;
   text('p-info', !live ? (run.state === 'lost' ? 'Va voir le bébé. Je tente de rétablir la liaison.' : "Rien n'est écouté pour l'instant.")
@@ -310,7 +317,8 @@ function drawParent() {
   if (!wakeOk) w.push("L'écran risque de se verrouiller. Règle « Verrouillage automatique » sur « Jamais » pendant l'écoute.");
   text('p-warn', w.join('\n'));
   const d = run.diag;
-  text('p-diag', live ? '' : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · offres ${d.offers} · échecs ${d.fails} · ${d.mine}/${d.theirs} · ${d.ice}`);
+  $('p-mode').hidden = !live;
+  text('p-diag', live ? `Son reçu ${run.heard} dB · lecture ${run.mode === 'web' ? 'A' : 'B'} · ${run.sounds.ctx.state}` : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · offres ${d.offers} · échecs ${d.fails} · ${d.mine}/${d.theirs} · ${d.ice}`);
 
   if (run.log[0] !== logTop) {
     logTop = run.log[0];

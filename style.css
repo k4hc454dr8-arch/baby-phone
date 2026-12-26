@@ -21,6 +21,7 @@ button{cursor:pointer;touch-action:manipulation}
 .main.alarm{background:var(--bad);color:#250402;min-height:76px;font-size:20px}
 .main:disabled{opacity:.55}
 .link{background:none;border:0;padding:12px 0;min-height:44px;color:var(--warm);text-align:left;text-decoration:underline;text-underline-offset:4px;display:block}
+.mid{text-align:center}
 #qr{width:216px;height:216px;align-self:center;border-radius:14px;background:#fff;image-rendering:pixelated}
 .code{font:600 20px/1.4 ui-monospace,Menlo,monospace;text-align:center;letter-spacing:.03em;user-select:all;-webkit-user-select:all}
 #code-in{width:100%;min-height:58px;border-radius:16px;border:1px solid var(--line);background:var(--card);padding:0 16px;font:600 20px ui-monospace,Menlo,monospace;text-transform:uppercase}
