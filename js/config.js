@@ -7,6 +7,9 @@ export const BROKERS = [
   'wss://test.mosquitto.org:8081/mqtt',
 ];
 
+// Aide les téléphones à connaître leur adresse quand le Wi-Fi cache l'adresse locale. Le son n'y passe pas.
+export const ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+
 export const T = {
   beat: 500,          // la chambre donne signe de vie toutes les 0,5 s
   lostAfter: 5000,    // sans signe de vie pendant 5 s : connexion perdue

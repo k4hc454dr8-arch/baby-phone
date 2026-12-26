@@ -1,7 +1,7 @@
 // Téléphone de la chambre : écoute le micro et envoie le son au parent.
-import { T } from './config.js';
+import { ICE, T } from './config.js';
 import { randomId } from './crypto.js';
-import { Signal, gathered } from './signal.js';
+import { Signal, gathered, kinds } from './signal.js';
 
 const MAX_PEERS = 4;
 
@@ -10,6 +10,7 @@ export class Baby {
     this.onUpdate = onUpdate;
     this.peers = new Map();
     this.stopped = false;
+    this.diag = { calls: 0, answers: 0, mine: '-', theirs: '-', ice: '-' };
     this.micOk = false;
     this.level = -100;
     this.peak = -100;
@@ -113,6 +114,7 @@ export class Baby {
   async _message(m) {
     if (this.stopped || typeof m.pid !== 'string' || m.pid.length > 40) return;
     if (m.t === 'call') {
+      this.diag.calls++;
       const p = this.peers.get(m.pid);
       if (!p) await this._invite(m.pid);
       else if (p.offer && p.pc.signalingState === 'have-local-offer') this.signal.send(p.offer);
@@ -120,6 +122,8 @@ export class Baby {
       const p = this.peers.get(m.pid);
       if (!p || m.cid !== p.cid || p.answered || typeof m.sdp !== 'string') return;
       p.answered = true;
+      this.diag.answers++;
+      this.diag.theirs = kinds(m.sdp);
       try { await p.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }); } catch { this._close(m.pid); }
     }
   }
@@ -131,10 +135,11 @@ export class Baby {
       if (!idle) return;
       this._close(idle[0]);
     }
-    const pc = new RTCPeerConnection({ iceServers: [] }); // aucun serveur : liaison directe
+    const pc = new RTCPeerConnection({ iceServers: ICE });
     const dc = pc.createDataChannel('beat', { ordered: false, maxRetransmits: 0 });
     const p = { pc, dc, cid: randomId(), lastPing: Date.now() };
     this.peers.set(pid, p);
+    pc.oniceconnectionstatechange = () => { this.diag.ice = pc.iceConnectionState; };
     dc.onopen = dc.onmessage = () => { p.lastPing = Date.now(); };
     pc.addTrack(this.out.stream.getAudioTracks()[0], this.out.stream);
     try {
@@ -142,6 +147,7 @@ export class Baby {
       await gathered(pc);
       if (this.peers.get(pid) !== p) return;
       p.offer = { t: 'offer', pid, cid: p.cid, sdp: pc.localDescription.sdp };
+      this.diag.mine = kinds(p.offer.sdp);
       await this.signal.send(p.offer);
     } catch { if (this.peers.get(pid) === p) this._close(pid); }
   }

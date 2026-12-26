@@ -69,6 +69,7 @@
     <div class="ring" id="b-ring"><i></i><strong id="b-state"></strong></div>
     <p id="b-info" class="center"></p>
     <p class="warn" id="b-warn" role="alert"></p>
+    <p class="diag" id="b-diag"></p>
     <button class="main alt" id="b-dark">Assombrir l'écran</button>
     <button class="hold" id="b-stop"><i></i><span>Rester appuyé pour arrêter</span></button>
   </section>
@@ -78,6 +79,7 @@
     <div class="ring" id="p-ring"><i></i><strong id="p-state"></strong></div>
     <p id="p-info" class="center"></p>
     <p class="warn" id="p-warn" role="alert"></p>
+    <p class="diag" id="p-diag"></p>
     <button class="main alarm" id="p-ack" hidden>J'ai compris, arrêter la sonnerie</button>
     <div class="meter" aria-hidden="true"><i id="p-level"></i><b id="p-mark"></b></div>
     <label class="slide" for="p-sens"><span>Alerte en cas de bruit</span><output id="p-sens-out"></output></label>
@@ -93,6 +95,6 @@
 
   <noscript>Cette appli a besoin de JavaScript.</noscript>
 </main>
-<div id="dark" hidden><span id="dark-dot"></span></div>
+<div id="dark" hidden><span id="dark-dot"></span><p id="dark-text"></p></div>
 </body>
 </html>

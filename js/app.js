@@ -221,10 +221,14 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('online', () => run?.signal?.wake());
 
 // --- Écran chambre ---
-function armDark() { clearTimeout(darkTimer); darkTimer = setTimeout(dark, 20000); }
+function armDark() {
+  clearTimeout(darkTimer);
+  // Noir tout seul après 30 s, mais seulement si le parent écoute vraiment.
+  darkTimer = setTimeout(() => { if (run instanceof Baby && run.micOk && run.listeners) dark(); else if (run) armDark(); }, 30000);
+}
 function dark() { if (run && role === 'b') $('dark').hidden = false; }
-function light() { $('dark').hidden = true; if (run && role === 'b') armDark(); }
-$('b-dark').onclick = dark;
+function light() { $('dark').hidden = true; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); if (run && role === 'b') armDark(); }
+$('b-dark').onclick = () => { dark(); document.documentElement.requestFullscreen?.()?.catch(() => {}); };
 $('dark').onclick = (e) => { e.stopPropagation(); light(); };
 $('s-baby').addEventListener('pointerdown', armDark);
 
@@ -238,6 +242,7 @@ function drawBaby() {
   $('dark-dot').dataset.s = s;
   $('b-ring').style.setProperty('--l', bar(run.level));
   text('b-state', !run.micOk ? 'Micro en panne' : n ? 'Le parent écoute' : 'En attente du parent');
+  text('dark-text', `Écran de nuit\n${!run.micOk ? 'Micro en panne' : n ? 'Le parent écoute' : 'En attente du parent'}\nTouche pour rallumer`);
   text('b-info', n > 1 ? `${n} téléphones écoutent` : '');
   const w = [];
   if (!run.micOk) w.push("Le micro n'envoie rien. Une autre appli l'utilise peut-être.");
@@ -245,6 +250,8 @@ function drawBaby() {
   if (run.battery && !run.battery.charging) w.push("Le téléphone n'est pas branché.");
   if (!wakeOk) w.push("L'écran risque de s'éteindre. Dans les réglages, mets la mise en veille au maximum.");
   text('b-warn', w.join('\n'));
+  const d = run.diag;
+  text('b-diag', n ? '' : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · appels ${d.calls} · réponses ${d.answers} · ${d.mine}/${d.theirs} · ${d.ice}`);
 }
 
 // --- Écran parent ---
@@ -296,11 +303,14 @@ function drawParent() {
   if (run.blocked || !run.sounds?.ok) w.push("Le son est bloqué par le téléphone : touche l'écran pour le remettre.");
   if (run.sleptAt && Date.now() - run.sleptAt < 60000) w.push("L'écoute s'est arrêtée pendant que le téléphone était en veille ou sur une autre appli.");
   if (!live && !run.signal?.online) w.push('Pas de connexion Internet, ou service de liaison injoignable.');
-  else if (run.state === 'search') w.push("Vérifie que l'appli est démarrée dans la chambre, avec le même code et sur le même Wi-Fi.");
+  else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Vérifie qu'ils sont sur le même Wi-Fi, sans VPN.");
+  else if (run.state === 'search') w.push("Vérifie que l'appli est démarrée dans la chambre et que le repère est le même sur les deux écrans.");
   if (live && run.visible === false) w.push("L'appli n'est plus au premier plan dans la chambre : le son peut se couper.");
   if (live && run.lowBattery) w.push('Batterie faible dans la chambre, et téléphone non branché.');
   if (!wakeOk) w.push("L'écran risque de se verrouiller. Règle « Verrouillage automatique » sur « Jamais » pendant l'écoute.");
   text('p-warn', w.join('\n'));
+  const d = run.diag;
+  text('p-diag', live ? '' : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · offres ${d.offers} · échecs ${d.fails} · ${d.mine}/${d.theirs} · ${d.ice}`);
 
   if (run.log[0] !== logTop) {
     logTop = run.log[0];

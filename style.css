@@ -27,6 +27,8 @@ button{cursor:pointer;touch-action:manipulation}
 .error,.warn{color:var(--warm)}
 .error:empty,.warn:empty{display:none}
 .warn{background:#3a2d1c;border-radius:14px;padding:12px 16px;white-space:pre-line}
+.diag{text-align:center;color:var(--soft);font:14px/1.5 ui-monospace,Menlo,monospace}
+.diag:empty{display:none}
 .checks{margin:0;padding:0;list-style:none;display:grid;gap:12px}
 .checks li{padding-left:22px;position:relative}
 .checks li::before{content:"";position:absolute;left:2px;top:.55em;width:8px;height:8px;border-radius:50%;background:var(--warm)}
@@ -57,5 +59,7 @@ summary{min-height:44px;display:list-item;padding:10px 0;color:var(--soft);curso
 .hold span{position:relative}
 #dark{position:fixed;inset:0;background:#000;z-index:10}
 #dark-dot{position:absolute;left:50%;bottom:12%;width:6px;height:6px;border-radius:50%;background:#1d3a2e}
+#dark-dot[data-s=wait]{background:#6d4c17}
 #dark-dot[data-s=bad]{background:#7a1f18}
+#dark-text{position:absolute;left:24px;right:24px;bottom:calc(12% + 22px);text-align:center;color:#5d6280;font-size:16px;white-space:pre-line}
 @media (prefers-reduced-motion:reduce){.ring i,.meter i{transition:none}}

@@ -30,7 +30,8 @@ export async function openRoom(code) {
     { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('baby-phone/v1'), iterations: 200000 }, base, 512));
   const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
   const name = [...bits.slice(32, 48)].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return { key, topic: (role) => `bbphone1/${name}/${role}` };
+  // « mark » : petit repère affiché sur les deux écrans pour comparer les codes sans les montrer.
+  return { key, mark: name.slice(0, 4).toUpperCase(), topic: (role) => `bbphone1/${name}/${role}` };
 }
 
 // Le sujet (topic) est lié au message : on ne peut pas le renvoyer dans l'autre sens.

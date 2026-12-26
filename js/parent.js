@@ -1,7 +1,7 @@
 // Téléphone du parent : reçoit le son, surveille la liaison et sonne en cas de problème.
-import { SENS, T } from './config.js';
+import { ICE, SENS, T } from './config.js';
 import { randomId } from './crypto.js';
-import { Signal, gathered } from './signal.js';
+import { Signal, gathered, kinds } from './signal.js';
 import { Sounds } from './sound.js';
 
 export class Parent {
@@ -16,6 +16,7 @@ export class Parent {
     this.recent = [];
     this.snoozed = {};
     this.stopped = false;
+    this.diag = { offers: 0, fails: 0, mine: '-', theirs: '-', ice: '-' };
   }
 
   // À appeler depuis un appui sur un bouton (obligatoire pour le son).
@@ -40,6 +41,7 @@ export class Parent {
 
   // --- Liaison ---
   _attempt() {
+    if (this.cid) this.diag.fails++; // la chambre avait répondu, mais la liaison directe n'a pas abouti
     this._hangup();
     if (this.stopped) return;
     const pid = randomId();
@@ -66,11 +68,14 @@ export class Parent {
       return;
     }
     this.cid = m.cid;
+    this.diag.offers++;
+    this.diag.theirs = kinds(m.sdp);
     clearInterval(this.caller);
     this.attemptAt = Date.now();
     const pid = this.pid;
-    const pc = new RTCPeerConnection({ iceServers: [] });
+    const pc = new RTCPeerConnection({ iceServers: ICE });
     this.pc = pc;
+    pc.oniceconnectionstatechange = () => { this.diag.ice = pc.iceConnectionState; };
     pc.ontrack = (e) => {
       this.audio.srcObject = e.streams[0] || new MediaStream([e.track]);
       this.playSound();
@@ -89,6 +94,7 @@ export class Parent {
       await pc.setLocalDescription(await pc.createAnswer());
       await gathered(pc);
       if (this.pc !== pc) return;
+      this.diag.mine = kinds(pc.localDescription.sdp);
       this.answer = { t: 'answer', pid, cid: m.cid, sdp: pc.localDescription.sdp };
       await this.signal.send(this.answer);
     } catch { if (this.pc === pc) this._attempt(); }
@@ -161,6 +167,7 @@ export class Parent {
 
   _lose() {
     this._hangup();
+    this.diag.fails = 0;
     this.state = 'lost';
     this.lostAt = Date.now();
     this.level = -100;

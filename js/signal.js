@@ -22,6 +22,9 @@ export class Signal {
     this.links = BROKERS.map((u) => new Mqtt(u, room.topic(this.other), (b) => this._in(b), () => this.onStatus?.(this.online)));
   }
 
+  get mark() { return this.room?.mark ?? '…'; }
+  // E, H, M : les trois services ; en majuscule quand il répond.
+  get services() { return ['e', 'h', 'm'].map((c, i) => (this.links[i]?.ready ? c.toUpperCase() : c)).join(''); }
   get online() { return this.links.some((l) => l.ready); }
 
   async _in(bytes) {
@@ -43,6 +46,15 @@ export class Signal {
 
   wake() { this.links.forEach((l) => l.wake()); }
   close() { this.closed = true; this.links.forEach((l) => l.close()); }
+}
+
+// Sorte d'adresses proposées (sans les adresses elles-mêmes) : L = locale, C = cachée, P = publique.
+export function kinds(sdp) {
+  const k = new Set();
+  for (const m of String(sdp).matchAll(/a=candidate:\S+ \d+ (\S+) \d+ (\S+) \d+ typ (\S+)/g)) {
+    if (m[1].toLowerCase() === 'udp') k.add(m[3] === 'srflx' ? 'P' : m[2].endsWith('.local') ? 'C' : 'L');
+  }
+  return [...k].sort().join('') || '0';
 }
 
 // Attend que le téléphone ait listé ses adresses réseau (2 s au maximum).
