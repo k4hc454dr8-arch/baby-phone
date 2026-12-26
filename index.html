@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; manifest-src 'self'; worker-src 'self'; connect-src 'self' wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://test.mosquitto.org:8081; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#12172b">
+<title>Baby Phone</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<main id="app">
+
+  <section id="s-home" hidden>
+    <h1>Baby Phone</h1>
+    <p class="lead">Quel téléphone tiens-tu ?</p>
+    <button class="role" id="go-parent"><b>Parent</b><span>J'écoute la chambre. À choisir en premier.</span></button>
+    <button class="role" id="go-baby"><b>Chambre</b><span>Je reste près du bébé et j'envoie le son.</span></button>
+  </section>
+
+  <section id="s-pair" hidden>
+    <h1>Relier la chambre</h1>
+    <p>Envoie ce lien au téléphone de la chambre, ou scanne le carré avec son appareil photo.</p>
+    <canvas id="qr" role="img" aria-label="QR code de liaison"></canvas>
+    <p class="code" id="code"></p>
+    <button class="main" id="share">Envoyer le lien</button>
+    <button class="main alt" id="pair-done">Continuer</button>
+    <p class="small">Ce lien permet d'écouter la chambre : ne l'envoie qu'à une personne de confiance.</p>
+    <details><summary>Autres choix</summary>
+      <button class="link" id="have-code">J'ai déjà un code (2<sup>e</sup> parent)</button>
+      <button class="link" id="new-code">Changer le code (l'ancien ne marchera plus)</button>
+    </details>
+  </section>
+
+  <section id="s-enter" hidden>
+    <h1 id="enter-title">Code de liaison</h1>
+    <p>Tape le code affiché sur le téléphone du parent.</p>
+    <input id="code-in" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="24" aria-label="Code de liaison" placeholder="XXXX-XXXX-XXXX-XXXX">
+    <p class="error" id="enter-error" role="alert"></p>
+    <button class="main" id="enter-ok">Valider</button>
+  </section>
+
+  <section id="s-link" hidden>
+    <h1>Téléphone de la chambre</h1>
+    <p id="link-text"></p>
+    <p class="small">N'accepte que si ce lien vient de toi ou de l'autre parent : il permet d'écouter la pièce où se trouve ce téléphone.</p>
+    <button class="main" id="link-ok">Oui, c'est celui de la chambre</button>
+    <button class="main alt" id="link-no">Non, annuler</button>
+  </section>
+
+  <section id="s-ready" hidden>
+    <h1 id="ready-title"></h1>
+    <ul class="checks" id="ready-list"></ul>
+    <p class="error" id="ready-error" role="alert"></p>
+    <button class="main" id="ready-go"></button>
+    <button class="main alt" id="ready-install" hidden>Installer sur ce téléphone</button>
+    <button class="link" id="ready-pair">Lien et code de liaison</button>
+    <button class="link" id="ready-role">Changer le rôle de ce téléphone</button>
+  </section>
+
+  <section id="s-baby" hidden>
+    <p class="tag">Chambre</p>
+    <div class="ring" id="b-ring"><i></i><strong id="b-state"></strong></div>
+    <p id="b-info" class="center"></p>
+    <p class="warn" id="b-warn" role="alert"></p>
+    <button class="main alt" id="b-dark">Assombrir l'écran</button>
+    <button class="hold" id="b-stop"><i></i><span>Rester appuyé pour arrêter</span></button>
+  </section>
+
+  <section id="s-parent" hidden>
+    <p class="tag">Parent</p>
+    <div class="ring" id="p-ring"><i></i><strong id="p-state"></strong></div>
+    <p id="p-info" class="center"></p>
+    <p class="warn" id="p-warn" role="alert"></p>
+    <button class="main alarm" id="p-ack" hidden>J'ai compris, arrêter la sonnerie</button>
+    <div class="meter" aria-hidden="true"><i id="p-level"></i><b id="p-mark"></b></div>
+    <label class="slide" for="p-sens"><span>Alerte en cas de bruit</span><output id="p-sens-out"></output></label>
+    <input type="range" id="p-sens" min="0" max="4" step="1">
+    <div class="pair">
+      <button class="main alt" id="p-mute" aria-pressed="false">Couper le son</button>
+      <button class="main alt" id="p-test">Tester l'alarme</button>
+    </div>
+    <details><summary>Journal</summary><ol id="p-log"></ol></details>
+    <button class="hold" id="p-stop"><i></i><span>Rester appuyé pour arrêter</span></button>
+    <audio id="p-audio" playsinline></audio>
+  </section>
+
+  <noscript>Cette appli a besoin de JavaScript.</noscript>
+</main>
+<div id="dark" hidden><span id="dark-dot"></span></div>
+</body>
+</html>

@@ -1,0 +1,240 @@
+// Téléphone du parent : reçoit le son, surveille la liaison et sonne en cas de problème.
+import { SENS, T } from './config.js';
+import { randomId } from './crypto.js';
+import { Signal, gathered } from './signal.js';
+import { Sounds } from './sound.js';
+
+export class Parent {
+  constructor(audio, onUpdate) {
+    this.audio = audio;
+    this.onUpdate = onUpdate;
+    this.state = 'search'; // search → live → lost → live…
+    this.alarm = null;     // { kind: 'lost' | 'mic' | 'cry', since }
+    this.level = -100;
+    this.sens = 2;
+    this.log = [];
+    this.recent = [];
+    this.snoozed = {};
+    this.stopped = false;
+  }
+
+  // À appeler depuis un appui sur un bouton (obligatoire pour le son).
+  async start(code) {
+    this.sounds = new Sounds();
+    // Lance tout de suite un son vide : l'iPhone n'autorise la lecture que pendant l'appui.
+    this.audio.srcObject = this.sounds.silence();
+    this.audio.play()?.catch(() => {});
+    this.lastTick = Date.now();
+    this.tick = setInterval(() => this._tick(), 500);
+    this.stats = setInterval(() => this._flow(), 2000);
+    this.signal = new Signal('p', (m) => this._message(m), () => this.onUpdate());
+    await this.signal.start(code);
+    if (this.stopped) { this.signal.close(); return; }
+    this._attempt();
+  }
+
+  note(text) {
+    this.log.unshift({ at: Date.now(), text });
+    this.log.length = Math.min(this.log.length, 30);
+  }
+
+  // --- Liaison ---
+  _attempt() {
+    this._hangup();
+    if (this.stopped) return;
+    const pid = randomId();
+    this.pid = pid;
+    this.attemptAt = Date.now();
+    const call = () => { if (this.pid === pid && !this.cid) this.signal.send({ t: 'call', pid }); };
+    call();
+    this.caller = setInterval(call, T.callEvery);
+  }
+
+  _hangup() {
+    clearInterval(this.caller);
+    this.pid = this.cid = this.answer = null;
+    const pc = this.pc;
+    this.pc = null;
+    if (pc) { pc.ontrack = pc.ondatachannel = pc.onconnectionstatechange = null; pc.close(); }
+  }
+
+  async _message(m) {
+    if (this.stopped || m.t !== 'offer' || !this.pid || m.pid !== this.pid) return;
+    if (typeof m.sdp !== 'string' || typeof m.cid !== 'string') return;
+    if (this.cid) { // déjà répondu : on renvoie la réponse si elle s'est perdue
+      if (m.cid === this.cid && this.answer) this.signal.send(this.answer);
+      return;
+    }
+    this.cid = m.cid;
+    clearInterval(this.caller);
+    this.attemptAt = Date.now();
+    const pid = this.pid;
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    this.pc = pc;
+    pc.ontrack = (e) => {
+      this.audio.srcObject = e.streams[0] || new MediaStream([e.track]);
+      this.playSound();
+    };
+    pc.ondatachannel = (e) => {
+      const dc = e.channel;
+      this.dc = dc;
+      dc.onmessage = (x) => { if (this.pc === pc) this._beat(x.data); };
+    };
+    pc.onconnectionstatechange = () => {
+      if (this.pc !== pc || pc.connectionState !== 'failed') return;
+      if (this.state === 'live') this._lose(); else this._attempt();
+    };
+    try {
+      await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await gathered(pc);
+      if (this.pc !== pc) return;
+      this.answer = { t: 'answer', pid, cid: m.cid, sdp: pc.localDescription.sdp };
+      await this.signal.send(this.answer);
+    } catch { if (this.pc === pc) this._attempt(); }
+  }
+
+  playSound() {
+    const p = this.audio.play();
+    p?.then(() => { this.blocked = false; this.onUpdate(); }, (e) => {
+      if (e?.name !== 'AbortError') { this.blocked = true; this.onUpdate(); }
+    });
+  }
+
+  // Appui sur l'écran : débloque le son si l'iPhone l'avait coupé.
+  touch() {
+    if (this.stopped) return;
+    this.sounds.resume();
+    if (this.audio.srcObject && this.audio.paused) this.playSound();
+  }
+
+  // --- Signes de vie de la chambre ---
+  _beat(data) {
+    let b;
+    try { b = JSON.parse(data); } catch { return; }
+    if (!b || typeof b.l !== 'number' || !Number.isFinite(b.l)) return;
+    const now = Date.now();
+    this.lastBeat = now;
+    if (this.state !== 'live') {
+      this.note(this.state === 'lost' ? 'Liaison rétablie' : 'Relié à la chambre');
+      this.state = 'live';
+      this.packets = null;
+      this.flowAt = now;
+      this.recent = [];
+      this.micBadAt = this.pausedAt = null;
+      this.snoozed = {};
+      if (this.alarm?.kind === 'lost') this._clear();
+    }
+    this.level = Math.max(-100, Math.min(0, b.l));
+    this.visible = b.v !== false;
+    const pct = Number.isFinite(b.b) ? b.b : null;
+    if (this.charging === true && b.c === false) { this.note('Chargeur débranché dans la chambre'); this.sounds.once('chime'); }
+    this.charging = typeof b.c === 'boolean' ? b.c : null;
+    this.battery = pct;
+    const low = pct !== null && pct <= 20 && this.charging === false;
+    if (low && !this.lowBattery) { this.note(`Batterie faible dans la chambre : ${pct} %`); this.sounds.once('chime'); }
+    this.lowBattery = low;
+
+    if (b.m === false) this.micBadAt ??= now; else this.micBadAt = null;
+
+    // Pleurs : bruit fort et qui dure (4 mesures sur 6, soit environ 2 s), pas un simple choc.
+    this.recent.push(this.level >= SENS[this.sens]);
+    if (this.recent.length > 6) this.recent.shift();
+    if (this.level >= SENS[this.sens]) this.loudAt = now;
+    if (this.recent.filter(Boolean).length >= 4) this._raise('cry', 'Bruit fort dans la chambre');
+    else if (this.alarm?.kind === 'cry' && now - this.loudAt > 15000) this._clear();
+    this.onUpdate();
+  }
+
+  // Vérifie que du son arrive vraiment, pas seulement les signes de vie.
+  async _flow() {
+    const pc = this.pc;
+    if (this.state !== 'live' || !pc) return;
+    if (this.dc?.readyState === 'open') { try { this.dc.send('.'); } catch { /* coupure vue ailleurs */ } }
+    let n = null;
+    try {
+      (await pc.getStats()).forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'audio') n = s.packetsReceived; });
+    } catch { return; }
+    if (this.pc !== pc) return;
+    if (n !== null && n !== this.packets) { this.packets = n; this.flowAt = Date.now(); }
+  }
+
+  _lose() {
+    this._hangup();
+    this.state = 'lost';
+    this.lostAt = Date.now();
+    this.level = -100;
+    this.note('Liaison coupée');
+    if (this.alarm && this.alarm.kind !== 'lost') this._clear();
+    this._attempt();
+    this.onUpdate();
+  }
+
+  _tick() {
+    const now = Date.now();
+    const gap = now - this.lastTick;
+    this.lastTick = now;
+    if (gap > 5000) { // l'iPhone avait endormi la page
+      this.sleptFor = gap;
+      this.sleptAt = now;
+      this.note(`Écoute interrompue ${Math.round(gap / 1000)} s : l'iPhone était en veille ou sur une autre appli`);
+      this.lastBeat = this.flowAt = now; // on laisse 5 s à la liaison pour revenir
+      if (this.state === 'lost') this.lostAt = now;
+      this.signal.wake();
+      this.touch();
+    }
+    if (!this.sounds.ok) this.sounds.resume();
+
+    if (this.state === 'live') {
+      if (now - this.lastBeat > T.lostAfter) this._lose();
+      else {
+        // Lecture en pause (appel reçu, autre appli…) : on relance, et on sonne si ça ne repart pas.
+        if (this.audio.paused) { this.pausedAt ??= now; this.playSound(); } else this.pausedAt = null;
+        const deaf = now - this.flowAt > T.audioDead || (this.pausedAt && now - this.pausedAt > T.audioDead);
+        const mic = this.micBadAt && now - this.micBadAt > 3000;
+        if (deaf || mic) this._raise('mic', 'Le son de la chambre ne passe plus');
+        else if (this.alarm?.kind === 'mic') { this.note('Le son est revenu'); this._clear(); }
+      }
+    } else {
+      if (now - this.attemptAt > T.attemptMax) this._attempt();
+      if (this.state === 'lost' && now - this.lostAt > T.alarmAfter) this._raise('lost', 'Alarme : la chambre ne répond plus');
+    }
+    this.onUpdate();
+  }
+
+  // --- Alarmes ---
+  _raise(kind, text) {
+    if (Date.now() < (this.snoozed[kind] || 0)) return;
+    if (this.alarm?.kind === kind || (this.alarm && kind === 'cry')) return; // une panne passe avant les pleurs
+    this.alarm = { kind, since: Date.now() };
+    this.note(text);
+    this.sounds.play(kind === 'cry' ? 'chime' : 'siren');
+  }
+  _clear() { this.alarm = null; this.sounds.stop(); }
+
+  acknowledge() {
+    if (!this.alarm) return;
+    this.snoozed[this.alarm.kind] = Date.now() + (this.alarm.kind === 'cry' ? 60000 : T.snooze);
+    this._clear();
+    this.onUpdate();
+  }
+
+  test() {
+    if (this.alarm) return;
+    this.sounds.resume();
+    this.sounds.play('siren');
+    clearTimeout(this.testing);
+    this.testing = setTimeout(() => { if (!this.alarm) this.sounds.stop(); }, 3000);
+  }
+
+  stop() {
+    this.stopped = true;
+    clearInterval(this.tick);
+    clearInterval(this.stats);
+    clearTimeout(this.testing);
+    this._hangup();
+    this.signal?.close();
+    this.sounds?.close();
+    this.audio.srcObject = null;
+  }
+}
