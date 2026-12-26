@@ -195,6 +195,7 @@ $('ready-go').onclick = async () => {
 };
 
 function halt() {
+  text('p-test', "Tester l'alarme");
   run?.stop();
   run = null;
   wake?.stop();
@@ -219,8 +220,10 @@ for (const id of ['b-stop', 'p-stop']) {
 
 addEventListener('beforeunload', (e) => { if (run) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => {
+  if (run instanceof Parent) run._volume();
+  if (run instanceof Parent && document.visibilityState !== 'visible') run.note('Page quittée');
   if (document.visibilityState !== 'visible' || !run) return;
-  if (role === 'b') run.wake();
+  if (role === 'b') run.wake(); else run.note('Retour sur la page');
 });
 addEventListener('online', () => run?.signal?.wake());
 
@@ -288,7 +291,9 @@ $('p-mode').onclick = () => {
   run.setMode(m);
   drawParent();
 };
-$('p-test').onclick = () => run?.test?.();
+$('p-test').onclick = () => {
+  run?.test?.((left) => text('p-test', left === null ? "Tester l'alarme" : left > 0 ? `Sonne dans ${left} s` : 'Ça sonne'));
+};
 $('p-ack').onclick = () => run?.acknowledge?.();
 document.addEventListener('pointerup', () => run?.touch?.());
 

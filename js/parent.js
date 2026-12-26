@@ -96,6 +96,8 @@ export class Parent {
     };
     pc.ontrack = (e) => {
       const stream = e.streams[0] || new MediaStream([e.track]);
+      this.borrowed = false;
+      this.remote = stream;
       this.audio.srcObject = stream;
       this._route(stream);
       this.playSound();
@@ -132,9 +134,30 @@ export class Parent {
   // Une seule porte pour les alarmes : lecteur audio d'abord, et l'autre moteur de son s'il est arrêté.
   _ring(kind) {
     this.siren.ring(kind);
-    if (this.siren.ok) this.sounds.stop(); else this.sounds.play(kind);
+    const away = document.visibilityState !== 'visible';
+    if (this.siren.ok && !away) this.sounds.stop(); else this.sounds.play(kind);
+    // Hors de la page : la sirène sort aussi par le lecteur de la chambre, celui qu'on entend déjà.
+    if (away && kind === 'siren' && !this.borrowed) {
+      this.borrowed = true;
+      this.audio.srcObject = this.sounds.tap.stream;
+      this._volume();
+      this.playSound();
+      this.note(`Sirène hors page : ${this._health()}`);
+    }
   }
-  _quiet() { this.siren.quiet(); this.sounds.stop(); }
+  _quiet() {
+    this.siren.quiet();
+    this.sounds.stop();
+    if (this.borrowed) {
+      this.borrowed = false;
+      if (this.remote) { this.audio.srcObject = this.remote; this.playSound(); }
+      this._volume();
+    }
+  }
+  _health() {
+    const s = this.sirenAudio;
+    return `lecteur ${s.paused ? 'arrêté' : 'actif'} ${Math.round(s.currentTime)} s, chambre ${this.audio.paused ? 'arrêtée' : 'active'}, moteur ${this.sounds.ctx.state}, lecture ${this.mode === 'web' ? 'A' : 'B'}`;
+  }
 
   // Deux façons de lire le son : 'web' (même chemin que l'alarme) ou 'balise' (lecteur de la page).
   _route(stream) {
@@ -157,7 +180,8 @@ export class Parent {
     // Hors de la page, l'iPhone coupe la lecture « web » : on passe alors par la balise.
     const web = this.mode === 'web' && this.sounds?.ok && document.visibilityState === 'visible';
     if (this.gain) this.gain.gain.value = web && !this.muted ? 1.5 : 0;
-    if (this.audio.muted !== (web || this.muted)) this.audio.muted = web || this.muted;
+    const mute = !this.borrowed && (web || this.muted);
+    if (this.audio.muted !== mute) this.audio.muted = mute;
   }
   setMuted(m) { this.muted = m; this._volume(); }
   setMode(m) { this.mode = m; this._volume(); this.touch(); }
@@ -331,19 +355,29 @@ export class Parent {
     this.onUpdate();
   }
 
-  test() {
+  // L'alarme part après 10 s, pour avoir le temps de changer d'appli, et sonne 10 s.
+  test(update) {
     if (this.alarm) return;
     this.sounds.resume();
-    this._ring('siren');
-    clearTimeout(this.testing);
-    this.testing = setTimeout(() => { if (!this.alarm) this._quiet(); }, 3000);
+    this._stopTest();
+    let left = 10;
+    update(left);
+    this.testing = setInterval(() => {
+      left -= 1;
+      update(left);
+      if (this.alarm) { this._stopTest(); update(null); return; }
+      if (left <= 0 && left > -10) this._ring('siren');
+      if (left === -5) this.note(`Essai d'alarme, page ${document.visibilityState === 'visible' ? 'ouverte' : 'cachée'} : ${this._health()}`);
+      if (left <= -10) { this._stopTest(); this._quiet(); update(null); }
+    }, 1000);
   }
+  _stopTest() { clearInterval(this.testing); this.testing = null; }
 
   stop() {
     this.stopped = true;
     clearInterval(this.tick);
     clearInterval(this.stats);
-    clearTimeout(this.testing);
+    this._stopTest();
     this._hangup();
     this._endUnlock();
     this.signal?.close();

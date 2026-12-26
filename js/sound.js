@@ -5,6 +5,7 @@ export class Sounds {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* ancien iPhone */ }
     const Ctx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new Ctx();
+    this.tap = this.ctx.createMediaStreamDestination(); // copie des alarmes, pour le lecteur de la chambre
     this.resume();
   }
   get ok() { return this.ctx.state === 'running'; }
@@ -22,7 +23,9 @@ export class Sounds {
     g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
     g.gain.setValueAtTime(vol, t + dur - 0.05);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.ctx.destination);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    g.connect(this.tap);
     o.start(t);
     o.stop(t + dur + 0.02);
   }
