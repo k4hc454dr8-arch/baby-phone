@@ -32,7 +32,8 @@ export class Sounds {
   _pattern(kind) {
     if (!this.ok) return;
     if (kind === 'siren') {
-      [0, 0.3, 0.6, 0.9].forEach((at, i) => this._note(i % 2 ? 660 : 990, at, 0.28, 0.7, 'square'));
+      this._note(784, 0, 0.48, 0.5, 'triangle');
+      this._note(587, 0.5, 0.48, 0.5, 'triangle');
     } else {
       [523, 659, 784].forEach((f, i) => this._note(f, i * 0.22, 0.4, 0.5, 'triangle'));
     }
@@ -43,7 +44,7 @@ export class Sounds {
     this.stop();
     this.kind = kind;
     this._pattern(kind);
-    this.timer = setInterval(() => this._pattern(kind), kind === 'siren' ? 1300 : 2500);
+    this.timer = setInterval(() => this._pattern(kind), kind === 'siren' ? 1600 : 2500);
   }
   once(kind) { if (!this.kind) this._pattern(kind); }
   stop() { clearInterval(this.timer); this.kind = null; }

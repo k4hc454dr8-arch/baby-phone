@@ -3,6 +3,7 @@
 // Tant que tout va bien, on le ramène au début. Si la page se fige, il arrive tout seul à la sirène.
 const RATE = 11025;
 const SIREN = 40;
+const RISE = 20;
 const CHIME = 70;
 const END = 90;
 
@@ -20,8 +21,14 @@ function build() {
     let s;
     if (t < SIREN) s = (Math.random() - 0.5) * 1.5e-4;
     else if (t < CHIME) {
-      phase = (phase + (t % 0.6 < 0.3 ? 990 : 660) / RATE) % 1;
-      s = t % 1.3 < 1.2 ? (phase < 0.5 ? 0.75 : -0.75) : 0;
+      // Deux notes rondes, puis une pause. Commence bas et atteint son plein volume en 20 s.
+      const u = (t - SIREN) % 1.6;
+      const note = u < 0.5 ? u : u < 1 ? u - 0.5 : -1;
+      phase = (phase + (u < 0.5 ? 784 : 587) / RATE) % 1;
+      const w = 2 * Math.PI * phase;
+      const loud = 0.12 + 0.63 * Math.min(1, (t - SIREN) / RISE);
+      const edge = Math.min(1, note / 0.02, (0.5 - note) / 0.08);
+      s = note < 0 ? 0 : loud * edge * (0.8 * Math.sin(w) + 0.2 * Math.sin(3 * w));
     } else {
       const u = (t - CHIME) % 2.5;
       const k = Math.floor(u / 0.25);
@@ -50,7 +57,7 @@ export class Siren {
     const el = this.el;
     if (el.paused) this._play();
     const t = el.currentTime;
-    if (this.kind === 'siren') { if (t < SIREN || t >= CHIME - 1) el.currentTime = SIREN; }
+    if (this.kind === 'siren') { if (t < SIREN) el.currentTime = SIREN; else if (t >= CHIME - 1.2) el.currentTime = SIREN + RISE; } // reste fort ensuite
     else if (this.kind === 'chime') { if (t < CHIME || t >= END - 1) el.currentTime = CHIME; }
     else if (t > 8) el.currentTime = 0;
   }
