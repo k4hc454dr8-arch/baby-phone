@@ -97,7 +97,8 @@ export class Parent {
     clearInterval(this.caller);
     this.attemptAt = Date.now();
     const pid = this.pid;
-    const pc = new RTCPeerConnection(iceConfig(this.relayAccess ?? cleanRelay(m.relay)));
+    const relay = this.relayAccess ?? cleanRelay(m.relay);
+    const pc = new RTCPeerConnection(iceConfig(relay));
     this.pc = pc;
     pc.oniceconnectionstatechange = () => {
       if (this.pc !== pc) return;
@@ -127,7 +128,7 @@ export class Parent {
       if (this.pc !== pc) return;
       this.talk.prepare(pc);
       await pc.setLocalDescription(await pc.createAnswer());
-      await gathered(pc);
+      await gathered(pc, relay);
       if (this.pc !== pc) return;
       this.diag.mine = kinds(pc.localDescription.sdp);
       this.diag.box = sameBox(pc.localDescription.sdp, m.sdp);

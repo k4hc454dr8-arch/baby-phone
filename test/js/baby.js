@@ -160,7 +160,7 @@ export class Baby {
     pc.addTrack(this.out.stream.getAudioTracks()[0], this.out.stream);
     try {
       await pc.setLocalDescription(await pc.createOffer());
-      await gathered(pc);
+      await gathered(pc, relay);
       if (this.peers.get(pid) !== p) return;
       p.offer = { t: 'offer', pid, cid: p.cid, relay, sdp: pc.localDescription.sdp };
       this.diag.mine = kinds(p.offer.sdp);

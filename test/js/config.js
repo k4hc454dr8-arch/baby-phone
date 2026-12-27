@@ -20,6 +20,7 @@ export const T = {
   callEvery: 2500,
   attemptMax: 20000,
   gather: 3000,       // temps laissé pour trouver les chemins possibles
+  gatherRelay: 8000,  // plus de temps quand on attend le relais : sans lui, ça ne sert à rien d'essayer
   pending: 30000,
   peerSilent: 15000,
   snooze: 120000,     // après « J'ai compris », ça resonne si rien n'a changé

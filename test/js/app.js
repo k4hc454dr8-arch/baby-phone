@@ -113,7 +113,9 @@ $('login-mail').onsubmit = (e) => {
   const pass = $('l-pass').value;
   if (!email || !pass) { text('l-error', 'Remplis ton e-mail et ton mot de passe.'); return; }
   working('l-go', 'l-error', 'Connexion…', async () => {
-    adopt(await account.login(email, pass));
+    const x = await account.login(email, pass);
+    adopt(x);
+    if (!cleanRelay(x?.r) && readRelay()) saveShared(); // ce téléphone a le relais, pas le compte : on l'ajoute
     $('l-pass').value = '';
     if (role) home(); else askRole();
   });
@@ -551,6 +553,7 @@ function readLog() {
     return Array.isArray(l) ? l.filter((x) => Number.isFinite(x?.at) && typeof x.text === 'string').slice(0, 40) : [];
   } catch { return []; }
 }
+$('p-relay').onclick = () => { halt(); $('ready-relay').click(); };
 $('p-unlock').onclick = () => { if (run instanceof Parent) run.unlock(); };
 
 const hour = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -590,7 +593,8 @@ function drawParent() {
   if (run.blocked || !run.sounds?.ok) w.push("Le son est bloqué par le téléphone : touche l'écran pour le remettre.");
   if (run.sleptAt && Date.now() - run.sleptAt < 60000) w.push("L'écoute s'est arrêtée pendant que le téléphone était en veille ou sur une autre appli.");
   if (!live && !run.signal?.online) w.push('Pas de connexion Internet, ou service de liaison injoignable.');
-  else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. " + (run.key || run.relayAccess ? "Je continue d'essayer." : 'Appuie sur « Débloquer la liaison ».'));
+  else if (!live && run.diag.fails > 0) w.push(run.relayAccess ? "La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Je continue d'essayer."
+    : "La chambre répond, mais ton Wi-Fi bloque la liaison directe, et le relais n'est pas enregistré sur ce téléphone.");
   else if (run.state === 'search') w.push("Vérifie que l'appli est démarrée dans la chambre et que le repère est le même sur les deux écrans.");
   if (live && run.visible === false) w.push("L'appli n'est plus au premier plan dans la chambre : le son peut se couper.");
   if (live && run.lowBattery) w.push('Batterie faible dans la chambre, et chargeur non branché.');
@@ -598,6 +602,7 @@ function drawParent() {
   text('p-warn', w.join('\n'));
   const d = run.diag;
   $('p-mode').hidden = !live;
+  $('p-relay').hidden = live || !run.diag.fails || Boolean(run.relayAccess);
   $('p-unlock').hidden = live || !run.diag.fails || Boolean(run.key);
   text('p-diag', live ? `${run.relay ? 'Par relais' : 'En direct'} · son reçu ${run.heard} dB · lecture ${run.mode === 'web' ? 'A' : 'B'} · ${run.sounds.ctx.state}` : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · offres ${d.offers} · échecs ${d.fails} · ${d.mine}/${d.theirs} · box ${d.box} · ${d.ice}`);
 
