@@ -1,7 +1,7 @@
 // Toujours la version en ligne si possible ; sinon la copie gardée sur le téléphone.
-const CACHE = 'baby-phone-v14';
+const CACHE = 'baby-phone-v15';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/config.js', 'js/crypto.js', 'js/mqtt.js', 'js/signal.js',
-  'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'js/siren.js', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'js/siren.js', 'js/alert.js', 'js/alerte-page.js', 'alerte.html', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -26,3 +26,11 @@ self.addEventListener('fetch', (e) => {
     }
   })());
 });
+
+// Notification envoyée par le serveur d'alerte. Il faut toujours l'afficher, sinon l'iPhone retire l'autorisation.
+self.addEventListener('push', (e) => {
+  e.waitUntil(self.registration.showNotification('Alarme Baby Phone', {
+    body: "L'écoute est coupée. Va voir le bébé, puis ouvre Baby Phone dans Safari.", icon: 'icons/icon-192.png', silent: false,
+  }));
+});
+self.addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil(self.clients.openWindow('./alerte.html')); });

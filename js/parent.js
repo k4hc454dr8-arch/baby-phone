@@ -2,6 +2,7 @@
 import { SENS, T } from './config.js';
 import { randomId } from './crypto.js';
 import { Signal, gathered, iceConfig, kinds, sameBox } from './signal.js';
+import { Beacon } from './alert.js';
 import { Siren } from './siren.js';
 import { Sounds } from './sound.js';
 
@@ -22,6 +23,7 @@ export class Parent {
     this.muted = false;
     this.mode = 'web';
     this.relayAccess = null;
+    this.alertKey = null;
     this.diag = { offers: 0, fails: 0, mine: '-', theirs: '-', box: '?', ice: '-' };
   }
 
@@ -30,6 +32,7 @@ export class Parent {
     this.sounds = new Sounds();
     this.siren = new Siren(this.sirenAudio);
     this._controls();
+    this.beacon = new Beacon(this.alertKey, (t) => this.note(t));
     // Lance tout de suite un son vide : l'iPhone n'autorise la lecture que pendant l'appui.
     this.audio.srcObject = this.sounds.silence();
     this.audio.play()?.catch(() => {});
@@ -311,6 +314,8 @@ export class Parent {
     this.lastTick = now;
     this._volume();
     this.siren.tick();
+    // Le serveur ne surveille qu'après une première liaison réussie.
+    if (this.liveAt) this.beacon.tick(['lost', 'mic'].includes(this.alarm?.kind) ? this.alarm.kind : 'ok', document.visibilityState !== 'visible');
     if (this.alarm) this._ring(this.alarm.kind === 'cry' ? 'chime' : 'siren');
     if (gap > 5000) { // l'iPhone avait endormi la page
       this.sleptFor = gap;
@@ -384,6 +389,7 @@ export class Parent {
     this._hangup();
     this._endUnlock();
     this.signal?.close();
+    this.beacon?.stop();
     this.siren?.close();
     this.sounds?.close();
     this.audio.srcObject = null;

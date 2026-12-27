@@ -1,6 +1,7 @@
 import { cleanCode, newCode, prettyCode } from './crypto.js';
 import { SENS } from './config.js';
 import { Baby } from './baby.js';
+import { cleanKey } from './alert.js';
 import { Parent } from './parent.js';
 import { cleanRelay, parseRelay } from './signal.js';
 import { Wake } from './wake.js';
@@ -176,7 +177,7 @@ $('ready-go').onclick = async () => {
   run = mine;
   history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.relayAccess = readRelay(); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); }
+    if (role === 'p') { mine.relayAccess = readRelay(); mine.alertKey = cleanKey(store.get('alert')); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); }
     const started = mine.start(code);
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
