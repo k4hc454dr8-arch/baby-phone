@@ -1,9 +1,11 @@
+import { Account, cleanMail } from './account.js';
 import { cleanCode, newCode, prettyCode } from './crypto.js';
 import { SENS } from './config.js';
 import { Baby } from './baby.js';
-import { cleanKey } from './alert.js';
+import { cleanKey, tell } from './alert.js';
 import { Parent } from './parent.js';
 import { cleanRelay, parseRelay } from './signal.js';
+import { Scanner } from './scan.js';
 import { Wake } from './wake.js';
 import qrcode from '../vendor/qrcode.mjs';
 
@@ -18,6 +20,13 @@ const store = {
   set(k, v) { memory[k] = v; try { localStorage.setItem('bb.' + k, v); } catch { /* navigation privée */ } },
 };
 
+// Nouveau départ (27 déc. 2026) : les liaisons d'avant les comptes sont effacées une fois.
+// Le relais et les réglages du son restent, ils ne relient aucun téléphone.
+if (store.get('gen') !== '2') {
+  for (const k of ['role', 'code', 'alert', 'log', 'linked', 'topic', 'token', 'lock', 'me']) store.set(k, '');
+  store.set('gen', '2');
+}
+
 let role = store.get('role') === 'b' ? 'b' : store.get('role') === 'p' ? 'p' : null;
 let code = cleanCode(store.get('code'));
 let run = null;      // Baby ou Parent en marche
@@ -25,27 +34,157 @@ let wake = null;
 let wakeOk = true;
 let darkTimer;
 
-const setCode = (c) => { code = c; store.set('code', c); };
-const setRole = (r) => { role = r; store.set('role', r); };
+const account = new Account(store);
+let scanner = null;
+const setCode = (c) => { code = c; store.set('code', c ?? ''); };
+const setRole = (r) => { role = r; store.set('role', r ?? ''); };
+const esc = (id, ok) => { $(id).disabled = !ok; };
 
+// Ce que partagent les téléphones d'un même compte.
+const shared = () => ({ c: code, r: readRelay(), k: cleanKey(store.get('alert')) });
+function adopt(x) {
+  const c = cleanCode(x?.c);
+  if (c) setCode(c);
+  if (cleanRelay(x?.r)) store.set('relay', JSON.stringify(cleanRelay(x.r)));
+  if (cleanKey(x?.k)) store.set('alert', cleanKey(x.k));
+}
+const saveShared = () => account.save(shared()).catch((e) => run?.note?.(`Compte non mis à jour (${e.message})`));
+
+// --- Navigation : barre du haut et bouton « retour » du téléphone ---
+const TITLES = { 's-settings': 'Paramètres' };
+const ROOTS = ['s-welcome', 's-ready', 's-role'];
+let here = null;
 function show(id) {
+  if (here === 's-scan' && id !== 's-scan') { scanner?.stop(); scanner = null; }
+  here = id;
   for (const s of document.querySelectorAll('section')) s.hidden = s.id !== id;
+  const live = id === 's-parent' || id === 's-baby';
+  $('bar').hidden = live || id === 's-welcome';
+  $('bar-back').style.visibility = ROOTS.includes(id) ? 'hidden' : 'visible';
+  $('bar-gear').style.visibility = id === 's-ready' ? 'visible' : 'hidden';
+  text('bar-title', TITLES[id] ?? (id === 's-ready' ? 'Baby Phone' : ''));
   scrollTo(0, 0);
 }
-
-// --- Navigation : le bouton « retour » ramène à l'accueil, mais jamais pendant l'écoute ---
-history.replaceState({ n: 0 }, '');
-function go(fn) { history.pushState({ n: 1 }, ''); fn(); }
-addEventListener('popstate', () => {
-  if (run) history.pushState({ n: 1 }, ''); else home();
+// Ouvre une page par-dessus ; « retour » revient à la précédente.
+function open(id) { history.pushState({ id }, ''); show(id); }
+function root(id) { history.replaceState({ id }, ''); show(id); }
+addEventListener('popstate', (e) => {
+  if (run) { history.pushState({ id: here }, ''); return; }
+  const id = e.state?.id;
+  if (id === 's-settings') settings(false); else if (id && !ROOTS.includes(id) && id !== 's-scan') show(id); else home();
 });
+$('bar-back').onclick = () => history.back();
+$('bar-gear').onclick = () => settings(true);
 
-function home() { show('s-home'); }
+// L'écran qui convient selon ce que ce téléphone sait déjà.
+function home() {
+  if (!code) root('s-welcome'); else if (!role) askRole(); else ready();
+}
+
+// --- Connexion et inscription ---
+$('w-login').onclick = $('to-login').onclick = () => { tab('qr'); open('s-login'); };
+$('w-signup').onclick = $('to-signup').onclick = () => { text('u-error', ''); open('s-signup'); };
+function tab(t) {
+  for (const x of ['qr', 'mail']) {
+    $(`t-${x}`).setAttribute('aria-selected', x === t);
+    $(`login-${x}`).hidden = x !== t;
+  }
+  text('l-error', '');
+}
+$('t-qr').onclick = () => tab('qr');
+$('t-mail').onclick = () => tab('mail');
+for (const b of document.querySelectorAll('.eye')) {
+  b.onclick = () => {
+    const i = $(b.dataset.for);
+    i.type = i.type === 'password' ? 'text' : 'password';
+    b.textContent = i.type === 'password' ? 'Voir' : 'Cacher';
+  };
+}
+async function working(button, error, label, fn) {
+  const before = $(button).textContent;
+  esc(button, false);
+  text(button, label);
+  text(error, '');
+  try { await fn(); } catch (e) { text(error, e?.message || 'Ça n\'a pas marché. Réessaie.'); } finally { esc(button, true); text(button, before); }
+}
+$('login-mail').onsubmit = (e) => {
+  e.preventDefault();
+  const email = cleanMail($('l-mail').value);
+  const pass = $('l-pass').value;
+  if (!email || !pass) { text('l-error', 'Remplis ton e-mail et ton mot de passe.'); return; }
+  working('l-go', 'l-error', 'Connexion…', async () => {
+    adopt(await account.login(email, pass));
+    $('l-pass').value = '';
+    if (role) home(); else askRole();
+  });
+};
+$('l-lost').onclick = () => text('l-error', "Il ne peut pas être renvoyé. Si un autre téléphone est encore connecté, utilise le QR code. Sinon, crée un nouveau compte avec un autre e-mail.");
+$('signup').onsubmit = (e) => {
+  e.preventDefault();
+  const p = { first: $('u-first').value.trim(), last: $('u-last').value.trim(), email: cleanMail($('u-mail').value), password: $('u-pass').value };
+  if (!p.first || !p.last) { text('u-error', 'Remplis ton prénom et ton nom.'); return; }
+  if (!p.email) { text('u-error', "Cet e-mail n'est pas valable."); return; }
+  if (p.password.length < 10) { text('u-error', 'Le mot de passe doit avoir 10 caractères au moins.'); return; }
+  working('u-go', 'u-error', 'Création…', async () => {
+    if (!code) setCode(newCode());
+    adopt(await account.signup(p, shared()));
+    $('u-pass').value = '';
+    if (role) home(); else askRole();
+  });
+};
+
+// --- QR code et code tapé ---
+$('scan-go').onclick = async () => {
+  open('s-scan');
+  text('scan-state', "Vise le QR code de l'autre téléphone.");
+  const mine = new Scanner($('cam'), (t) => {
+    const c = cleanCode(/#c=([^&]+)$/.exec(t)?.[1] ?? t);
+    if (!c) { text('scan-state', "Ce n'est pas un QR code Baby Phone."); return; }
+    navigator.vibrate?.(60);
+    arrive(c);
+  });
+  scanner = mine;
+  try { await mine.start(); } catch (e) {
+    text('scan-state', e?.name === 'NotAllowedError' ? "L'appareil photo est refusé. Autorise-le pour ce site, ou tape le code." : "Impossible d'ouvrir l'appareil photo. Tape le code à la place.");
+  }
+};
+$('code-go').onclick = $('scan-code').onclick = () => { $('code-in').value = ''; text('enter-error', ''); if (here === 's-scan') root('s-enter'); else open('s-enter'); };
+$('enter').onsubmit = (e) => {
+  e.preventDefault();
+  const c = cleanCode($('code-in').value);
+  if (!c) { text('enter-error', "Ce code n'est pas bon : il faut 16 lettres et chiffres, comme sur l'autre téléphone."); return; }
+  arrive(c);
+};
+
+// --- Place du téléphone ---
+let arriving = null;
+function arrive(c) {
+  if (c === code && role) { home(); return; }
+  arriving = c;
+  askRole(code && c !== code ? 'Ce téléphone est déjà relié avec un autre code. Ce nouveau code va le remplacer.'
+    : "Dans la chambre, il permettra d'écouter la pièce. Continue seulement si ce QR code ou ce lien vient de toi ou de l'autre parent.");
+}
+function askRole(warn = '') {
+  text('role-warn', warn);
+  $('role-no').hidden = !arriving && !role;
+  root('s-role');
+}
+function place(r) {
+  if (arriving) {
+    if (account.in && arriving !== code) account.logout(); // ce code vient d'un autre foyer
+    setCode(arriving);
+    arriving = null;
+  }
+  setRole(r);
+  ready();
+}
+$('go-parent').onclick = () => place('p');
+$('go-baby').onclick = () => place('b');
+$('role-no').onclick = () => { arriving = null; home(); };
 
 function pairLink() { return `${location.origin}${location.pathname}#c=${code}`; }
 
 function pair() {
-  if (!code) setCode(newCode());
   text('code', prettyCode(code));
   const qr = qrcode(0, 'M');
   qr.addData(pairLink());
@@ -60,65 +199,105 @@ function pair() {
   g.fillStyle = '#000';
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect((c + 4) * px, (r + 4) * px, px, px);
   text('share', 'Envoyer le lien');
-  show('s-pair');
-}
-
-function enter() {
-  $('code-in').value = '';
-  text('enter-error', '');
-  show('s-enter');
+  if (here !== 's-pair') open('s-pair');
 }
 
 function ready() {
   const baby = role === 'b';
-  text('ready-title', baby ? 'Prêt pour la chambre' : "Prêt pour l'écoute");
+  const { first } = account.me;
+  text('ready-title', baby ? 'Prêt à écouter le bébé' : first ? `Bonjour ${first}` : 'Prêt pour la nuit');
   const list = baby
-    ? ['Branche ce téléphone au chargeur.',
-      'Pose-le à 1 ou 2 mètres du lit, avec son câble hors de portée du bébé.',
-      'Laisse cette appli ouverte : ne verrouille pas le téléphone.']
-    : ["Branche ce téléphone et garde l'écran allumé. S'il se verrouille, tu n'entends plus rien.",
-      "Monte le volume. Une fois l'écoute lancée, appuie sur « Tester l'alarme ».",
-      "L'appli aide à entendre. Elle ne surveille pas la respiration et ne remplace pas un adulte à proximité."];
+    ? ['Branche-le et pose-le à 1 ou 2 mètres du lit, câble hors de portée du bébé.', "Laisse l'appli ouverte, sans verrouiller."]
+    : ["Branche ce téléphone et garde l'écran allumé.", "Monte le volume, puis teste l'alarme une fois l'écoute lancée."];
   if (isApple && !baby && installed) list.unshift("Ouvre plutôt cette page dans Safari : depuis l'écran d'accueil, l'iPhone peut couper le son.");
-  if (/CriOS|FxiOS|EdgiOS|OPiOS|Brave/.test(navigator.userAgent) && !baby) list.unshift("Sur iPhone, utilise Safari : les autres navigateurs peuvent bloquer la liaison.");
+  if (/CriOS|FxiOS|EdgiOS|OPiOS|Brave/.test(navigator.userAgent) && !baby) list.unshift('Sur iPhone, utilise Safari : les autres navigateurs peuvent bloquer la liaison.');
   if (navigator.brave && baby) list.unshift('Brave peut bloquer la liaison : ouvre plutôt cette page dans Chrome.');
   $('ready-list').replaceChildren(...list.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   text('ready-error', '');
   text('ready-go', baby ? 'Commencer' : 'Écouter la chambre');
-  $('ready-go').disabled = false;
-  text('ready-pair', baby ? 'Changer le code de liaison' : 'Lien et code de liaison');
+  esc('ready-go', true);
+  $('ready-add').hidden = baby || store.get('linked') === '1';
   $('ready-install').hidden = !installPrompt;
-  $('ready-relay').hidden = baby;
-  show('s-ready');
+  root('s-ready');
 }
+$('ready-add').onclick = () => pair();
 
-$('go-parent').onclick = () => go(() => {
-  const known = role === 'p' && code;
-  // Un téléphone qui servait dans la chambre reçoit un code neuf en devenant parent.
-  if (role === 'b') { if (code && !confirm('Ce téléphone était celui de la chambre. Le passer en parent, avec un nouveau code ?')) { ready(); return; } setCode(newCode()); }
-  setRole('p');
-  if (known) ready(); else pair();
-});
-$('go-baby').onclick = () => go(() => {
-  if (role === 'b' && code) { ready(); return; }
-  setRoleAfter = 'b';
-  enter();
-});
-
-let setRoleAfter = null;
-$('have-code').onclick = () => { setRoleAfter = 'p'; enter(); };
-$('enter-ok').onclick = () => {
-  const c = cleanCode($('code-in').value);
-  if (!c) { text('enter-error', "Ce code n'est pas bon : il faut 16 lettres et chiffres, exactement comme sur l'autre téléphone."); return; }
-  setCode(c);
-  setRole(setRoleAfter || role || 'b');
-  ready();
+// --- Paramètres ---
+function settings(push) {
+  const m = account.me;
+  text('set-name', account.in ? `${m.first} ${m.last}` : 'Créer un compte');
+  text('set-mail', account.in ? m.email : 'Pour retrouver tes réglages sur tous tes téléphones');
+  text('set-face', account.in ? m.first.slice(0, 1).toUpperCase() : '+');
+  text('set-role-now', role === 'b' ? 'Chambre' : 'Avec moi');
+  $('set-parent').hidden = role === 'b';
+  $('set-sens').value = readSens();
+  text('set-notif-now', cleanKey(store.get('alert')) ? 'Prêtes' : 'À activer');
+  text('set-relay-now', readRelay() ? 'Enregistré' : 'Aucun');
+  if (push) open('s-settings'); else show('s-settings');
+}
+$('set-account').onclick = () => {
+  if (!account.in) { text('u-error', ''); open('s-signup'); return; }
+  text('acc-name', `${account.me.first} ${account.me.last}`);
+  text('acc-mail', account.me.email);
+  $('acc-user').value = account.me.email;
+  text('acc-error', '');
+  open('s-account');
 };
-$('code-in').onkeydown = (e) => { if (e.key === 'Enter') $('enter-ok').click(); };
-$('new-code').onclick = () => {
-  if (!confirm('Changer le code ? Il faudra relier à nouveau le téléphone de la chambre.')) return;
+$('set-pair').onclick = () => pair();
+$('set-role').onclick = () => askRole();
+$('set-about').onclick = () => open('s-about');
+$('set-log').onclick = () => {
+  const l = readLog();
+  $('log-none').hidden = l.length > 0;
+  $('log-list').replaceChildren(...l.map(logLine));
+  open('s-log');
+};
+$('set-notif').onclick = () => { text('notif-state', ''); open('s-notif'); };
+$('notif-install').onclick = () => {
+  const k = cleanKey(store.get('alert'));
+  if (!k) { text('notif-state', "Crée d'abord un compte, dans les paramètres."); return; }
+  location.href = `alerte.html#k=${k}`;
+};
+$('notif-try').onclick = async () => {
+  const k = cleanKey(store.get('alert'));
+  if (!k) { text('notif-state', "Crée d'abord un compte, dans les paramètres."); return; }
+  text('notif-state', 'Envoi…');
+  try {
+    text('notif-state', (await tell(k, 'test')).ok ? 'Elle arrive dans 10 secondes.' : "Aucune icône « Alerte bébé » activée pour l'instant.");
+  } catch { text('notif-state', "Envoi impossible. Vérifie ta connexion Internet."); }
+};
+$('acc-pass').onsubmit = (e) => {
+  e.preventDefault();
+  const [a, b] = [$('acc-old').value, $('acc-new').value];
+  if (!a || b.length < 10) { text('acc-error', 'Le nouveau mot de passe doit avoir 10 caractères au moins.'); return; }
+  working('acc-go', 'acc-error', 'Changement…', async () => {
+    await account.password(a, b, shared());
+    $('acc-old').value = $('acc-new').value = '';
+    text('acc-error', 'Mot de passe changé. Tes autres téléphones restent reliés, mais devront se reconnecter au compte.');
+  });
+};
+$('acc-del').onclick = () => { $('del-pass').value = ''; text('del-error', ''); open('s-delete'); };
+$('del').onsubmit = (e) => {
+  e.preventDefault();
+  working('del-go', 'del-error', 'Suppression…', async () => { await account.remove($('del-pass').value); wipe(); });
+};
+function wipe() {
+  for (const k of ['relay', 'alert', 'linked', 'log']) store.set(k, '');
+  setCode(null);
+  setRole(null);
+  home();
+}
+$('set-out').onclick = async () => {
+  if (!confirm("Déconnecter ce téléphone ? Il faudra se reconnecter pour s'en servir.")) return;
+  await account.logout();
+  wipe();
+};
+$('new-code').onclick = async () => {
+  if (!confirm('Changer le code ? Il faudra relier à nouveau tous les autres téléphones.')) return;
   setCode(newCode());
+  store.set('linked', '');
   pair();
+  await saveShared();
 };
 $('share').onclick = async () => {
   const url = pairLink();
@@ -127,29 +306,19 @@ $('share').onclick = async () => {
   }
   try { await navigator.clipboard.writeText(url); text('share', 'Lien copié'); } catch { prompt('Copie ce lien :', url); }
 };
-$('pair-done').onclick = ready;
-$('ready-role').onclick = home;
-$('ready-pair').onclick = () => { if (role === 'b') { setRoleAfter = 'b'; enter(); } else pair(); };
+$('pair-done').onclick = home;
 
-// --- Lien reçu sur le téléphone de la chambre ---
-let linkCode = null;
+// --- Lien reçu, ou QR code lu par l'appareil photo du téléphone ---
 function readLink() {
   const m = /^#c=([^&]*)$/.exec(location.hash);
   if (!m) return false;
   history.replaceState(history.state, '', location.pathname + location.search); // le code ne reste pas dans l'adresse
   const c = cleanCode(m[1]);
   if (!c || run) return false;
-  if (c === code && role) { ready(); return true; }
-  linkCode = c;
-  text('link-text', code
-    ? 'Attention : ce téléphone est déjà relié avec un autre code. Ce lien va le remplacer. Est-ce bien le téléphone qui reste près du bébé ?'
-    : 'Ce téléphone va écouter la pièce et envoyer le son au parent. Est-ce bien celui qui reste près du bébé ?');
-  show('s-link');
+  arrive(c);
   return true;
 }
 addEventListener('hashchange', readLink);
-$('link-ok').onclick = () => { setCode(linkCode); setRole('b'); ready(); };
-$('link-no').onclick = () => { linkCode = null; home(); };
 
 // --- Installation (Android) ---
 let installPrompt = null;
@@ -175,9 +344,9 @@ $('ready-go').onclick = async () => {
   text('ready-error', '');
   const mine = role === 'b' ? new Baby(drawBaby) : new Parent($('p-audio'), $('p-siren'), drawParent);
   run = mine;
-  history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
+  history.pushState({ id: 's-ready' }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.relayAccess = readRelay(); mine.alertKey = cleanKey(store.get('alert')); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); }
+    if (role === 'p') { mine.relayAccess = readRelay(); mine.alertKey = cleanKey(store.get('alert')); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); drawSens(readSens()); }
     const started = mine.start(code);
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
@@ -271,7 +440,8 @@ function drawSens(n) {
   $('p-sens').setAttribute('aria-valuetext', sensNames[n]);
   $('p-mark').style.left = `${bar(SENS[n]) * 100}%`;
 }
-$('p-sens').oninput = (e) => {
+$('set-sens').replaceChildren(...sensNames.map((t, i) => new Option(t, i)));
+$('p-sens').oninput = $('set-sens').onchange = (e) => {
   const n = Number(e.target.value);
   store.set('sens', n);
   if (run instanceof Parent) { run.sens = n; run.recent = []; }
@@ -301,9 +471,9 @@ document.addEventListener('pointerup', () => run?.touch?.());
 function readRelay() { try { return cleanRelay(JSON.parse(store.get('relay') || 'null')); } catch { return null; } }
 $('ready-relay').onclick = () => {
   $('relay-in').value = $('relay-pw').value = '';
-  text('relay-state', readRelay() ? 'Un relais est déjà enregistré sur ce téléphone.' : '');
+  text('relay-state', readRelay() ? 'Un relais est déjà enregistré.' : '');
   $('relay-del').hidden = !readRelay();
-  show('s-relay');
+  open('s-relay');
 };
 $('relay-ok').onclick = () => {
   const r = parseRelay($('relay-in').value, $('relay-pw').value);
@@ -315,11 +485,11 @@ $('relay-ok').onclick = () => {
   }
   store.set('relay', JSON.stringify(r));
   $('relay-in').value = $('relay-pw').value = '';
-  ready();
-  text('ready-error', 'Relais enregistré.');
+  text('relay-state', 'Relais enregistré.');
+  $('relay-del').hidden = false;
+  saveShared();
 };
-$('relay-del').onclick = () => { store.set('relay', 'null'); ready(); };
-$('relay-back').onclick = ready;
+$('relay-del').onclick = () => { store.set('relay', ''); history.back(); saveShared(); };
 
 function readLog() {
   try {
@@ -330,18 +500,27 @@ function readLog() {
 $('p-unlock').onclick = () => { if (run instanceof Parent) run.unlock(); };
 
 const hour = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function logLine(x) {
+  const li = document.createElement('li');
+  const t = document.createElement('time');
+  t.textContent = hour(x.at);
+  li.append(t, x.text);
+  return li;
+}
 let logTop = null;
 
 function drawParent() {
   if (!(run instanceof Parent)) return;
   const live = run.state === 'live';
   const a = run.alarm?.kind;
+  if (live && store.get('linked') !== '1') store.set('linked', '1');
   const broken = run.state === 'lost' || a === 'mic';
   $('p-ring').dataset.s = broken ? 'bad' : a === 'cry' ? 'cry' : live ? 'ok' : 'wait';
   $('p-ring').style.setProperty('--l', bar(run.level));
   $('p-level').style.transform = `scaleX(${bar(run.level)})`;
   text('p-state', run.state === 'lost' ? 'Liaison coupée' : a === 'mic' ? 'Plus de son' : a === 'cry' ? 'Bruit dans la chambre'
     : live ? (run.muted ? 'Son coupé, alertes actives' : "J'écoute la chambre") : 'Recherche de la chambre');
+  if (a && $('p-ack').hidden) scrollTo(0, 0);
   $('p-ack').hidden = !a;
   const pct = run.battery;
   text('p-info', !live ? (run.state === 'lost' ? 'Va voir le bébé. Je tente de rétablir la liaison.' : "Rien n'est écouté pour l'instant.")
@@ -354,7 +533,7 @@ function drawParent() {
   else if (!live && run.diag.fails > 0) w.push("La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. " + (run.key || run.relayAccess ? "Je continue d'essayer." : 'Appuie sur « Débloquer la liaison ».'));
   else if (run.state === 'search') w.push("Vérifie que l'appli est démarrée dans la chambre et que le repère est le même sur les deux écrans.");
   if (live && run.visible === false) w.push("L'appli n'est plus au premier plan dans la chambre : le son peut se couper.");
-  if (live && run.lowBattery) w.push('Batterie faible dans la chambre, et téléphone non branché.');
+  if (live && run.lowBattery) w.push('Batterie faible dans la chambre, et chargeur non branché.');
   if (!wakeOk) w.push("L'écran risque de se verrouiller. Règle « Verrouillage automatique » sur « Jamais » pendant l'écoute.");
   text('p-warn', w.join('\n'));
   const d = run.diag;
@@ -364,20 +543,41 @@ function drawParent() {
 
   if (run.log[0] !== logTop) {
     logTop = run.log[0];
-    $('p-log').replaceChildren(...run.log.map((x) => {
-      const li = document.createElement('li');
-      const t = document.createElement('time');
-      t.textContent = hour(x.at);
-      li.append(t, x.text);
-      return li;
-    }));
+    $('p-log').replaceChildren(...run.log.map(logLine));
   }
 }
 
-// --- Ouverture de la page ---
+// --- Lancement : la lune se remplit pendant le compte à rebours. Un appui passe l'attente. ---
+function splash(then) {
+  const el = $('splash');
+  const shade = document.querySelector('.defs .shade');
+  let n = 3;
+  let timer = null;
+  const end = () => {
+    if (!timer) return;
+    clearInterval(timer);
+    timer = null;
+    shade.style.transform = '';
+    $('app').hidden = false;
+    then();
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 350);
+  };
+  const draw = () => { text('splash-n', String(n)); shade.style.transform = `translate(${[0, -52, -30, -10][n] ?? 0}px, ${[0, -44, -24, -8][n] ?? 0}px)`; };
+  draw();
+  timer = setInterval(() => { n -= 1; if (n) draw(); else end(); }, 750);
+  el.onclick = end;
+}
+
 if (window.top !== window.self) {
   document.body.textContent = "Ouvre cette appli directement, pas à l'intérieur d'un autre site.";
 } else {
-  if (!readLink()) { if (role && code) ready(); else home(); }
+  splash(() => { if (!readLink()) home(); });
+  account.sync().then((x) => {
+    if (!x || run) return;
+    const before = code;
+    adopt(x);
+    if (before !== code && here === 's-ready') home();
+  });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

@@ -116,7 +116,11 @@ export class Baby {
     if (m.t === 'call') {
       this.diag.calls++;
       const p = this.peers.get(m.pid);
-      if (!p) await this._invite(m.pid, cleanRelay(m.relay));
+      if (!p) {
+        // La chambre retient le relais du premier parent et le passe à un 2e parent qui ne l'a pas.
+        this.relay = cleanRelay(m.relay) ?? this.relay ?? null;
+        await this._invite(m.pid, this.relay);
+      }
       else if (p.offer && p.pc.signalingState === 'have-local-offer') this.signal.send(p.offer);
     } else if (m.t === 'answer') {
       const p = this.peers.get(m.pid);
@@ -147,7 +151,7 @@ export class Baby {
       await pc.setLocalDescription(await pc.createOffer());
       await gathered(pc);
       if (this.peers.get(pid) !== p) return;
-      p.offer = { t: 'offer', pid, cid: p.cid, sdp: pc.localDescription.sdp };
+      p.offer = { t: 'offer', pid, cid: p.cid, relay, sdp: pc.localDescription.sdp };
       this.diag.mine = kinds(p.offer.sdp);
       await this.signal.send(p.offer);
     } catch { if (this.peers.get(pid) === p) this._close(pid); }

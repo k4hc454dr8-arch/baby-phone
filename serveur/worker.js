@@ -1,6 +1,8 @@
 // Baby Phone : surveille l'écoute et prévient par notification directe sur l'iPhone (Web Push).
 // L'iPhone donne des nouvelles toutes les 15 s. Panne signalée, ou plus de nouvelles : notification.
-// Un seul foyer, une seule clé, gardée en secret (env.TOPIC) : personne d'autre ne peut s'en servir.
+// Chaque compte a sa clé d'alerte.
+// Comptes : le téléphone transforme le mot de passe avant l'envoi. Le serveur ne reçoit jamais le mot de passe,
+// et le code de liaison est rangé chiffré avec une clé qu'il ne connaît pas.
 import { DurableObject } from 'cloudflare:workers';
 
 const STATES = new Set(['ok', 'lost', 'mic', 'stop', 'hush', 'test', 'sub']);
@@ -12,6 +14,15 @@ function endpoint(e) {
   } catch { return null; }
 }
 const b64 = (d) => btoa(typeof d === 'string' ? d : String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function sha(s) {
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+const name = (v) => { const s = typeof v === 'string' ? v.normalize('NFC').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim() : ''; return s.length >= 1 && s.length <= 40 ? s : null; };
+const mail = (v) => { const s = typeof v === 'string' ? v.trim().toLowerCase() : ''; return s.length <= 120 && /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/.test(s) ? s : null; };
+const isAuth = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
+const isVault = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{20,3000}$/.test(v);
 
 async function same(a, b) {
   const h = (s) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
@@ -26,21 +37,150 @@ export default {
     const reply = (status, data) => new Response(JSON.stringify(data), {
       status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': env.SITE, vary: 'origin', 'cache-control': 'no-store' },
     });
-    if (req.method !== 'POST' || Number(req.headers.get('content-length') ?? 0) > 2000) return reply(400, { ok: false });
+    if (req.method !== 'POST' || Number(req.headers.get('content-length') ?? 0) > 6000) return reply(400, { ok: false });
     let m;
-    try { m = JSON.parse((await req.text()).slice(0, 2000)); } catch { return reply(400, { ok: false }); }
-    if (typeof m?.k !== 'string' || m.k.length > 100 || !(await same(m.k, env.TOPIC))) return reply(401, { ok: false });
-    if (!STATES.has(m.s)) return reply(400, { ok: false });
-    return reply(200, await env.WATCH.get(env.WATCH.idFromName('foyer')).beat(m.s, m.away === true, m.e));
+    try { m = JSON.parse((await req.text()).slice(0, 6000)); } catch { return reply(400, { ok: false }); }
+    if (new URL(req.url).pathname === '/compte') return account(req, env, m, reply);
+    if (typeof m?.k !== 'string' || m.k.length > 100 || !STATES.has(m.s)) return reply(typeof m?.k === 'string' && STATES.has(m.s) ? 401 : 400, { ok: false });
+    if (!/^babyphone-[0-9a-f]{18}$/.test(m.k)) return reply(401, { ok: false });
+    const r = await env.WATCH.get(env.WATCH.idFromName(`k:${await sha(m.k)}`)).beat(m.s, m.away === true, m.e);
+    return r ? reply(200, r) : reply(401, { ok: false });
   },
 };
 
-export class Watch extends DurableObject {
+async function account(req, env, m, reply) {
+  const ip = env.GATE.get(env.GATE.idFromName(`ip:${await sha((req.headers.get('cf-connecting-ip') ?? '') + env.SALT)}`));
+  if (m?.a === 'signup' || m?.a === 'login') {
+    const email = mail(m.email);
+    if (!email || !isAuth(m.auth)) return reply(400, { ok: false, e: 'form' });
+    if (!(await ip.pass(m.a, m.a === 'signup' ? 5 : 40, m.a === 'signup' ? 86400000 : 3600000))) return reply(429, { ok: false, e: 'slow' });
+    const id = await sha(email);
+    const acc = env.ACCOUNT.get(env.ACCOUNT.idFromName(id));
+    if (m.a === 'login') { const r = await acc.login(id, m.auth); return reply(r.ok ? 200 : r.e === 'locked' ? 429 : 401, r); }
+    const first = name(m.first);
+    const last = name(m.last);
+    if (!first || !last || !isVault(m.vault)) return reply(400, { ok: false, e: 'form' });
+    if (await acc.exists()) return reply(409, { ok: false, e: 'exists' });
+    const total = env.GATE.get(env.GATE.idFromName('comptes'));
+    if (!(await total.take(Number(env.MAX_ACCOUNTS)))) return reply(503, { ok: false, e: 'full' });
+    const r = await acc.signup(id, { first, last, email, auth: m.auth, vault: m.vault });
+    if (!r.ok) await total.give();
+    return reply(r.ok ? 200 : 409, r);
+  }
+  // Tout le reste demande d'être connecté. Le jeton contient l'adresse du compte (son empreinte) et un secret.
+  const t = /^([0-9a-f]{64})\.([0-9a-f]{64})$/.exec(typeof m?.t === 'string' ? m.t : '');
+  if (!t) return reply(401, { ok: false, e: 'out' });
+  const r = await env.ACCOUNT.get(env.ACCOUNT.idFromName(t[1])).act(t[2], m);
+  if (r.ok && m.a === 'delete') await env.GATE.get(env.GATE.idFromName('comptes')).give();
+  return reply(r.ok ? 200 : r.e === 'out' || r.e === 'bad' ? 401 : r.e === 'locked' ? 429 : 400, r);
+}
+
+// Compteurs : essais par connexion Internet, et nombre total de comptes.
+export class Gate extends DurableObject {
+  async pass(what, max, span) {
+    const now = Date.now();
+    const c = (await this.ctx.storage.get(what)) ?? { n: 0, until: now + span };
+    if (now > c.until) { c.n = 0; c.until = now + span; }
+    c.n += 1;
+    await this.ctx.storage.put(what, c);
+    await this.ctx.storage.setAlarm(now + 86400000);
+    return c.n <= max;
+  }
+  async alarm() { await this.ctx.storage.deleteAll(); }
+  async take(max) {
+    const n = (await this.ctx.storage.get('n')) ?? 0;
+    if (n >= max) return false;
+    await this.ctx.storage.put('n', n + 1);
+    return true;
+  }
+  async give() { await this.ctx.storage.put('n', Math.max(0, ((await this.ctx.storage.get('n')) ?? 0) - 1)); }
+}
+
+export class Account extends DurableObject {
+  async exists() { return Boolean(await this.ctx.storage.get('a')); }
+  me(a) { return { first: a.first, last: a.last, email: a.email }; }
+
+  // Vérifie le mot de passe transformé. 8 erreurs : compte bloqué 15 minutes.
+  async check(a, auth) {
+    const st = this.ctx.storage;
+    const now = Date.now();
+    const f = (await st.get('f')) ?? { n: 0, until: 0 };
+    if (f.until > now) return 'locked';
+    if (a && isAuth(auth) && (await same(await sha(a.salt + auth), a.hash))) { await st.delete('f'); return 'ok'; }
+    if (!a) return 'bad';
+    f.n += 1;
+    if (f.n >= 8) { f.n = 0; f.until = now + 900000; }
+    await st.put('f', f);
+    return 'bad';
+  }
+
+  async open(id) {
+    const s = hex(32);
+    const now = Date.now();
+    const list = ((await this.ctx.storage.get('s')) ?? []).filter((x) => x.until > now).slice(-9);
+    list.push({ h: await sha(s), until: now + 400 * 86400000 });
+    await this.ctx.storage.put('s', list);
+    return `${id}.${s}`;
+  }
+
+  async signup(id, p) {
+    if (await this.exists()) return { ok: false, e: 'exists' };
+    const salt = hex(16);
+    const alert = `babyphone-${hex(9)}`;
+    const a = { first: p.first, last: p.last, email: p.email, salt, hash: await sha(salt + p.auth), vault: p.vault, alert, at: Date.now() };
+    await this.ctx.storage.put('a', a);
+    await this.env.WATCH.get(this.env.WATCH.idFromName(`k:${await sha(alert)}`)).enable();
+    return { ok: true, t: await this.open(id), me: this.me(a), vault: a.vault, alert };
+  }
+
+  async login(id, auth) {
+    const a = await this.ctx.storage.get('a');
+    const r = await this.check(a, auth);
+    if (r !== 'ok') return { ok: false, e: r };
+    return { ok: true, t: await this.open(id), me: this.me(a), vault: a.vault, alert: a.alert };
+  }
+
+  async act(secret, m) {
+    const st = this.ctx.storage;
+    const a = await st.get('a');
+    const h = await sha(secret);
+    const list = (await st.get('s')) ?? [];
+    if (!a || !list.some((x) => x.h === h && x.until > Date.now())) return { ok: false, e: 'out' };
+    if (m.a === 'me') return { ok: true, me: this.me(a), vault: a.vault, alert: a.alert };
+    if (m.a === 'logout') { await st.put('s', list.filter((x) => x.h !== h)); return { ok: true }; }
+    if (m.a === 'vault') {
+      if (!isVault(m.vault)) return { ok: false, e: 'form' };
+      await st.put('a', { ...a, vault: m.vault });
+      return { ok: true };
+    }
+    if (m.a === 'password' || m.a === 'delete') {
+      const r = await this.check(a, m.auth);
+      if (r !== 'ok') return { ok: false, e: r };
+      if (m.a === 'delete') {
+        await this.env.WATCH.get(this.env.WATCH.idFromName(`k:${await sha(a.alert)}`)).disable();
+        await st.deleteAll();
+        return { ok: true };
+      }
+      if (!isAuth(m.fresh) || !isVault(m.vault)) return { ok: false, e: 'form' };
+      const salt = hex(16);
+      await st.put('a', { ...a, salt, hash: await sha(salt + m.fresh), vault: m.vault });
+      await st.put('s', list.filter((x) => x.h === h)); // les autres téléphones devront se reconnecter
+      return { ok: true };
+    }
+    return { ok: false, e: 'form' };
+  }
+}
+
+export class Veille extends DurableObject {
+  async enable() { await this.ctx.storage.put('valid', true); }
+  async disable() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
+
   get dead() { return Number(this.env.DEAD_MS); }
   get again() { return Number(this.env.AGAIN_MS); }
 
   async beat(s, away, e) {
     const st = this.ctx.storage;
+    if (!(await st.get('valid'))) return null;
     if (s === 'sub') {
       const url = endpoint(e);
       if (!url) return { ok: false };

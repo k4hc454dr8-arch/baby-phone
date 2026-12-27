@@ -1,7 +1,7 @@
 // Téléphone du parent : reçoit le son, surveille la liaison et sonne en cas de problème.
 import { SENS, T } from './config.js';
 import { randomId } from './crypto.js';
-import { Signal, gathered, iceConfig, kinds, sameBox } from './signal.js';
+import { Signal, cleanRelay, gathered, iceConfig, kinds, sameBox } from './signal.js';
 import { Beacon } from './alert.js';
 import { Siren } from './siren.js';
 import { Sounds } from './sound.js';
@@ -90,7 +90,7 @@ export class Parent {
     clearInterval(this.caller);
     this.attemptAt = Date.now();
     const pid = this.pid;
-    const pc = new RTCPeerConnection(iceConfig(this.relayAccess));
+    const pc = new RTCPeerConnection(iceConfig(this.relayAccess ?? cleanRelay(m.relay)));
     this.pc = pc;
     pc.oniceconnectionstatechange = () => {
       if (this.pc !== pc) return;

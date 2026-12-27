@@ -29,10 +29,12 @@ function draw(done) {
 }
 
 const reg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready) : Promise.reject(new Error('non disponible'));
+const OLD = "Cette icône ne sert plus. Supprime-la, puis réinstalle-la depuis Baby Phone : Paramètres, Notifications.";
+const old = (e) => /401/.test(e?.message ?? '');
 let ready = false;
 reg.then((r) => r.pushManager?.getSubscription()).then(async (s) => {
   if (s && key && app) { await tell(key, 'sub', { e: s.endpoint }); ready = true; draw(true); }
-}).catch(() => {});
+}).catch((e) => { if (old(e)) say(OLD); });
 
 $('a-go').onclick = async () => {
   if (!key) {
@@ -57,7 +59,7 @@ $('a-go').onclick = async () => {
     ready = true;
     say('');
     draw(true);
-  } catch (e) { say(`Ça n'a pas marché (${e?.message || e?.name}).`); }
+  } catch (e) { say(old(e) ? OLD : `Ça n'a pas marché (${e?.message || e?.name}).`); }
 };
 $('a-stop').onclick = async () => {
   say('Arrêt…');
