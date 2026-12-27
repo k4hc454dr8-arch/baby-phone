@@ -1,7 +1,6 @@
-import { cleanCode, newCode, prettyCode, randomId } from './crypto.js';
+import { cleanCode, newCode, prettyCode } from './crypto.js';
 import { SENS } from './config.js';
 import { Baby } from './baby.js';
-import { cleanTopic, push } from './notify.js';
 import { Parent } from './parent.js';
 import { cleanRelay, parseRelay } from './signal.js';
 import { Wake } from './wake.js';
@@ -88,7 +87,7 @@ function ready() {
   $('ready-go').disabled = false;
   text('ready-pair', baby ? 'Changer le code de liaison' : 'Lien et code de liaison');
   $('ready-install').hidden = !installPrompt;
-  $('ready-relay').hidden = $('ready-notif').hidden = baby;
+  $('ready-relay').hidden = baby;
   show('s-ready');
 }
 
@@ -177,7 +176,7 @@ $('ready-go').onclick = async () => {
   run = mine;
   history.pushState({ n: 1 }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.relayAccess = readRelay(); mine.topic = cleanTopic(store.get('topic')); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); }
+    if (role === 'p') { mine.relayAccess = readRelay(); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); }
     const started = mine.start(code);
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
@@ -320,27 +319,6 @@ $('relay-ok').onclick = () => {
 };
 $('relay-del').onclick = () => { store.set('relay', 'null'); ready(); };
 $('relay-back').onclick = ready;
-
-$('ready-notif').onclick = () => {
-  const on = cleanTopic(store.get('topic'));
-  if (!on) store.set('topic', `babyphone-${randomId()}`);
-  text('notif-topic', store.get('topic'));
-  text('notif-state', '');
-  text('notif-copy', 'Copier le nom');
-  show('s-notif');
-};
-$('notif-copy').onclick = async () => {
-  try { await navigator.clipboard.writeText(store.get('topic')); text('notif-copy', 'Nom copié'); } catch { text('notif-state', 'Garde le doigt sur le nom pour le copier.'); }
-};
-$('notif-try').onclick = async () => {
-  text('notif-state', 'Envoi…');
-  try {
-    await push(cleanTopic(store.get('topic')), 'Baby Phone', 'Essai réussi : les notifications marchent.');
-    text('notif-state', "Envoyée. Si tu ne la reçois pas, vérifie le nom dans ntfy.");
-  } catch (e) { text('notif-state', `Envoi impossible (${e?.message || e?.name}). Vérifie ta connexion.`); }
-};
-$('notif-off').onclick = () => { store.set('topic', ''); ready(); };
-$('notif-back').onclick = ready;
 
 function readLog() {
   try {
