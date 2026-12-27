@@ -8,17 +8,21 @@ const save = (k) => { try { localStorage.setItem('bb.alert', k); } catch { /* na
 
 let key = cleanKey(/^#k=(.+)$/.exec(location.hash)?.[1]) ?? read();
 if (key) save(key);
+// L'icône a sa propre mémoire : elle ne reçoit la clé que par l'adresse de la page au moment de l'installation.
+if (key && !app) history.replaceState(null, '', `#k=${key}`);
 
 function draw(done) {
-  $('a-key').hidden = Boolean(key);
   $('a-go').hidden = !app && Boolean(key);
   $('a-stop').hidden = !(app && key && done);
   $('a-go').classList.toggle('alt', Boolean(done));
   if (!key) {
-    $('a-text').textContent = "Colle ici la clé d'alerte.";
-    $('a-go').textContent = 'Valider';
+    $('a-text').textContent = app
+      ? 'Cette icône est incomplète. Supprime-la. Puis, dans Safari, ouvre Baby Phone : Paramètres, Notifications, Installer l\'icône.'
+      : 'Pour installer cette icône, passe par Baby Phone : Paramètres, Notifications, Installer l\'icône.';
+    $('a-go').hidden = app;
+    $('a-go').textContent = 'Ouvrir Baby Phone';
   } else if (!app) {
-    $('a-text').textContent = "Clé enregistrée. Appuie maintenant sur Partager, puis sur « Sur l'écran d'accueil ». Ouvre ensuite l'icône « Alerte bébé ».";
+    $('a-text').textContent = "Appuie maintenant sur Partager, puis sur « Sur l'écran d'accueil ». Ouvre ensuite l'icône « Alerte bébé ».";
   } else if (done) {
     $('a-text').textContent = 'Les notifications sont activées.';
     $('a-go').textContent = "Tester : sonne dans 10 s";
@@ -29,7 +33,7 @@ function draw(done) {
 }
 
 const reg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready) : Promise.reject(new Error('non disponible'));
-const OLD = "Cette icône ne sert plus. Supprime-la, puis réinstalle-la depuis Baby Phone : Paramètres, Notifications.";
+const OLD = "C'est une ancienne icône. Supprime-la, puis installe la nouvelle : dans Safari, ouvre Baby Phone, Paramètres, Notifications, Installer l'icône.";
 const old = (e) => /401/.test(e?.message ?? '');
 let ready = false;
 reg.then((r) => r.pushManager?.getSubscription()).then(async (s) => {
@@ -37,14 +41,7 @@ reg.then((r) => r.pushManager?.getSubscription()).then(async (s) => {
 }).catch((e) => { if (old(e)) say(OLD); });
 
 $('a-go').onclick = async () => {
-  if (!key) {
-    key = cleanKey($('a-key').value);
-    if (!key) { say("Cette clé n'est pas bonne."); return; }
-    save(key);
-    say('');
-    draw(ready);
-    return;
-  }
+  if (!key) { location.href = './'; return; }
   try {
     if (ready) {
       const r = await tell(key, 'test');
