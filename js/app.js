@@ -52,7 +52,7 @@ const saveShared = () => account.save(shared()).catch((e) => run?.note?.(`Compte
 
 // --- Navigation : barre du haut et bouton « retour » du téléphone ---
 const TITLES = { 's-settings': 'Paramètres' };
-const ROOTS = ['s-welcome', 's-ready', 's-role'];
+const ROOTS = ['s-welcome', 's-ready', 's-role', 's-reset'];
 let here = null;
 function show(id) {
   if (here === 's-scan' && id !== 's-scan') { scanner?.stop(); scanner = null; }
@@ -118,7 +118,45 @@ $('login-mail').onsubmit = (e) => {
     if (role) home(); else askRole();
   });
 };
-$('l-lost').onclick = () => text('l-error', "Il ne peut pas être renvoyé. Si un autre téléphone est encore connecté, utilise le QR code. Sinon, crée un nouveau compte avec un autre e-mail.");
+$('l-lost').onclick = () => { $('f-mail').value = $('l-mail').value; text('f-state', ''); open('s-forgot'); };
+$('forgot').onsubmit = (e) => {
+  e.preventDefault();
+  const email = cleanMail($('f-mail').value);
+  if (!email) { text('f-state', "Cet e-mail n'est pas valable."); return; }
+  working('f-go', 'f-state', 'Envoi…', async () => {
+    await account.forgot(email);
+    text('f-state', "Si un compte existe avec cet e-mail, le lien arrive dans quelques minutes. Regarde aussi dans les spams.");
+  });
+};
+let link = null; // lien reçu par e-mail
+async function openReset(l) {
+  link = { l };
+  text('r-mail', '');
+  text('r-error', 'Vérification du lien…');
+  esc('r-go', false);
+  root('s-reset');
+  try {
+    link.email = (await account.link(l)).email;
+    $('r-user').value = link.email;
+    text('r-mail', link.email);
+    text('r-error', '');
+    esc('r-go', true);
+  } catch (e) { text('r-error', e.message); }
+}
+$('reset').onsubmit = (e) => {
+  e.preventDefault();
+  const pass = $('r-pass').value;
+  if (pass.length < 10) { text('r-error', 'Le mot de passe doit avoir 10 caractères au moins.'); return; }
+  working('r-go', 'r-error', 'Enregistrement…', async () => {
+    // Le code de liaison est gardé si ce téléphone le connaît déjà. Sinon, il en faut un neuf.
+    const mine = code && (!account.in || account.me.email === link.email);
+    if (!mine) { setCode(newCode()); store.set('linked', ''); }
+    adopt(await account.reset(link.l, link.email, pass, shared()));
+    $('r-pass').value = '';
+    link = null;
+    if (role) home(); else askRole();
+  });
+};
 $('signup').onsubmit = (e) => {
   e.preventDefault();
   const p = { first: $('u-first').value.trim(), last: $('u-last').value.trim(), email: cleanMail($('u-mail').value), password: $('u-pass').value };
@@ -310,6 +348,12 @@ $('pair-done').onclick = home;
 
 // --- Lien reçu, ou QR code lu par l'appareil photo du téléphone ---
 function readLink() {
+  const r = /^#r=([0-9a-f]{64}\.[0-9a-f]{64})$/.exec(location.hash);
+  if (r && !run) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    openReset(r[1]);
+    return true;
+  }
   const m = /^#c=([^&]*)$/.exec(location.hash);
   if (!m) return false;
   history.replaceState(history.state, '', location.pathname + location.search); // le code ne reste pas dans l'adresse

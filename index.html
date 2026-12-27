@@ -81,6 +81,28 @@
     <p class="foot">Pas encore de compte ? <button class="link in" id="to-signup">Créer un compte</button></p>
   </section>
 
+  <section id="s-forgot" hidden>
+    <h1>Mot de passe oublié</h1>
+    <p>Donne l'e-mail de ton compte. Tu recevras un lien pour choisir un nouveau mot de passe.</p>
+    <form id="forgot" class="stack" novalidate>
+      <label>E-mail<input id="f-mail" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false"></label>
+      <p class="error" id="f-state" role="status"></p>
+      <button class="main" id="f-go">Envoyer le lien</button>
+    </form>
+  </section>
+
+  <section id="s-reset" hidden>
+    <h1>Nouveau mot de passe</h1>
+    <p class="soft" id="r-mail"></p>
+    <form id="reset" class="stack" novalidate>
+      <input type="text" id="r-user" autocomplete="username" hidden>
+      <label>Mot de passe<span class="pw"><input id="r-pass" type="password" autocomplete="new-password"><button type="button" class="eye" data-for="r-pass">Voir</button></span></label>
+      <p class="small">10 caractères au moins. Tes autres téléphones devront se reconnecter.</p>
+      <p class="error" id="r-error" role="alert"></p>
+      <button class="main" id="r-go">Enregistrer</button>
+    </form>
+  </section>
+
   <section id="s-signup" hidden>
     <h1>Créer un compte</h1>
     <form id="signup" class="stack" novalidate>
@@ -90,7 +112,7 @@
       </div>
       <label>E-mail<input id="u-mail" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" maxlength="120"></label>
       <label>Mot de passe<span class="pw"><input id="u-pass" type="password" autocomplete="new-password" aria-describedby="u-hint"><button type="button" class="eye" data-for="u-pass">Voir</button></span></label>
-      <p class="small" id="u-hint">10 caractères au moins. Note-le bien : il ne peut pas être renvoyé par e-mail.</p>
+      <p class="small" id="u-hint">10 caractères au moins.</p>
       <p class="error" id="u-error" role="alert"></p>
       <button class="main" id="u-go">Créer mon compte</button>
       <p class="small">Ces informations servent seulement à te connecter. Le son n'est jamais enregistré. Tu peux supprimer ton compte dans les paramètres.</p>

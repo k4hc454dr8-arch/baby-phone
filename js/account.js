@@ -39,6 +39,7 @@ const WHY = {
   slow: "Trop d'essais depuis cette connexion Internet. Réessaie plus tard.",
   full: "Les inscriptions sont fermées pour l'instant.",
   form: 'Vérifie les informations saisies.',
+  link: 'Ce lien a expiré ou a déjà servi. Demande-en un nouveau.',
   out: 'Tu as été déconnecté. Reconnecte-toi.',
 };
 
@@ -78,6 +79,16 @@ export class Account {
     const content = await unseal(lock, d.vault);
     this._keep(d, lock);
     return { k: d.alert, ...content };
+  }
+  forgot(email) { return call({ a: 'forgot', email }); }
+  async link(l) { return (await call({ a: 'link', l })).me; }
+  async reset(l, email, password, content) {
+    const { auth, lock } = await derive(email, password);
+    const d = await call({ a: 'reset', l, auth, vault: await seal(lock, content) });
+    this._keep(d, lock);
+    const full = { ...content, k: d.alert };
+    await this.save(full);
+    return full;
   }
   // Récupère les changements faits sur un autre téléphone.
   async sync() {

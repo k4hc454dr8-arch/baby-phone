@@ -67,6 +67,21 @@ async function account(req, env, m, reply) {
     if (!r.ok) await total.give();
     return reply(r.ok ? 200 : 409, r);
   }
+  // Mot de passe oublié : même réponse que l'e-mail existe ou non.
+  if (m?.a === 'forgot') {
+    const email = mail(m.email);
+    if (!email) return reply(400, { ok: false, e: 'form' });
+    if (!(await ip.pass('forgot', 5, 3600000))) return reply(429, { ok: false, e: 'slow' });
+    const id = await sha(email);
+    await env.ACCOUNT.get(env.ACCOUNT.idFromName(id)).forgot(id);
+    return reply(200, { ok: true });
+  }
+  if (m?.a === 'link' || m?.a === 'reset') {
+    const l = /^([0-9a-f]{64})\.([0-9a-f]{64})$/.exec(typeof m.l === 'string' ? m.l : '');
+    if (!l || !(await ip.pass('link', 30, 3600000))) return reply(400, { ok: false, e: 'link' });
+    const r = await env.ACCOUNT.get(env.ACCOUNT.idFromName(l[1])).reset(l[1], l[2], m);
+    return reply(r.ok ? 200 : 400, r);
+  }
   // Tout le reste demande d'être connecté. Le jeton contient l'adresse du compte (son empreinte) et un secret.
   const t = /^([0-9a-f]{64})\.([0-9a-f]{64})$/.exec(typeof m?.t === 'string' ? m.t : '');
   if (!t) return reply(401, { ok: false, e: 'out' });
@@ -138,6 +153,53 @@ export class Account extends DurableObject {
     const r = await this.check(a, auth);
     if (r !== 'ok') return { ok: false, e: r };
     return { ok: true, t: await this.open(id), me: this.me(a), vault: a.vault, alert: a.alert };
+  }
+
+  async forgot(id) {
+    const st = this.ctx.storage;
+    const a = await st.get('a');
+    if (!a) return;
+    const now = Date.now();
+    const old = (await st.get('r')) ?? { sent: [] };
+    const sent = old.sent.filter((t) => now - t < 3600000);
+    if (sent.length >= 3) return; // 3 e-mails par heure au plus
+    const secret = hex(32);
+    await st.put('r', { h: await sha(secret), until: now + 1800000, sent: [...sent, now] });
+    this.ctx.waitUntil(this.send(a, `${this.env.APP}#r=${id}.${secret}`));
+  }
+
+  async send(a, link) {
+    const safe = a.first.replace(/[&"']/g, ' ');
+    try {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.env.RESEND_KEY}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          from: this.env.MAIL_FROM, reply_to: this.env.MAIL_REPLY, to: [a.email],
+          subject: 'Choisis un nouveau mot de passe Baby Phone',
+          text: `Bonjour ${a.first},\n\nOuvre ce lien pour choisir un nouveau mot de passe. Il marche une seule fois, pendant 30 minutes :\n${link}\n\nSi tu n'as rien demandé, ne fais rien : ton mot de passe ne change pas.\n\nBaby Phone`,
+          html: `<div style="font:17px/1.5 system-ui,sans-serif;color:#1a1530;max-width:460px"><p>Bonjour ${safe},</p><p>Appuie sur ce bouton pour choisir un nouveau mot de passe. Il marche une seule fois, pendant 30 minutes.</p><p><a href="${link}" style="display:inline-block;background:#1a1530;color:#ffe6ad;padding:14px 26px;border-radius:28px;text-decoration:none;font-weight:600">Choisir un mot de passe</a></p><p>Si tu n'as rien demandé, ne fais rien : ton mot de passe ne change pas.</p><p>Baby Phone</p></div>`,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!r.ok) console.log('mail', r.status, (await r.text()).slice(0, 200));
+    } catch (e) { console.log('mail', String(e)); }
+  }
+
+  // Sans nouveau mot de passe : vérifie juste le lien. Avec : change le mot de passe et déconnecte tous les téléphones.
+  async reset(id, secret, m) {
+    const st = this.ctx.storage;
+    const a = await st.get('a');
+    const r = await st.get('r');
+    if (!a || !r?.h || r.until < Date.now() || !(await same(await sha(secret), r.h))) return { ok: false, e: 'link' };
+    if (m.a === 'link') return { ok: true, me: this.me(a) };
+    if (!isAuth(m.auth) || !isVault(m.vault)) return { ok: false, e: 'form' };
+    const salt = hex(16);
+    await st.put('a', { ...a, salt, hash: await sha(salt + m.auth), vault: m.vault });
+    await st.put('r', { sent: r.sent });
+    await st.delete('s');
+    await st.delete('f');
+    return { ok: true, t: await this.open(id), me: this.me(a), vault: m.vault, alert: a.alert };
   }
 
   async act(secret, m) {
