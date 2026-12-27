@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; manifest-src 'self'; worker-src 'self'; connect-src 'self' wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://test.mosquitto.org:8081; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://ntfy.sh wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://test.mosquitto.org:8081; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#12172b">
@@ -62,6 +62,7 @@
     <button class="main alt" id="ready-install" hidden>Installer sur ce téléphone</button>
     <button class="link" id="ready-pair">Lien et code de liaison</button>
     <button class="link" id="ready-relay">Relais de secours</button>
+    <button class="link" id="ready-notif">Notification hors de la page</button>
     <button class="link" id="ready-role">Changer le rôle de ce téléphone</button>
   </section>
 
@@ -76,6 +77,18 @@
     <button class="main alt" id="relay-back">Retour</button>
     <button class="link" id="relay-del" hidden>Supprimer le relais</button>
     <p class="small">Ces accès restent sur ce téléphone et partent chiffrés vers celui de la chambre. Le relais transporte le son chiffré, sans pouvoir l'écouter.</p>
+  </section>
+
+  <section id="s-notif" hidden>
+    <h1>Notification hors de la page</h1>
+    <p>Dans l'appli ntfy, abonne-toi à ce nom :</p>
+    <p class="code topic" id="notif-topic"></p>
+    <button class="main" id="notif-copy">Copier le nom</button>
+    <button class="main alt" id="notif-try">Envoyer un essai</button>
+    <p class="error" id="notif-state" role="status"></p>
+    <button class="main alt" id="notif-back">Retour</button>
+    <button class="link" id="notif-off">Désactiver les notifications</button>
+    <p class="small">Le mode silencieux et « Ne pas déranger » peuvent couper leur son. Garde ce nom pour toi.</p>
   </section>
 
   <section id="s-baby" hidden>

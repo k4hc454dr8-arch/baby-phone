@@ -2,6 +2,7 @@
 import { SENS, T } from './config.js';
 import { randomId } from './crypto.js';
 import { Signal, gathered, iceConfig, kinds, sameBox } from './signal.js';
+import { Notifier } from './notify.js';
 import { Siren } from './siren.js';
 import { Sounds } from './sound.js';
 
@@ -22,6 +23,7 @@ export class Parent {
     this.muted = false;
     this.mode = 'web';
     this.relayAccess = null;
+    this.topic = null;
     this.diag = { offers: 0, fails: 0, mine: '-', theirs: '-', box: '?', ice: '-' };
   }
 
@@ -30,6 +32,7 @@ export class Parent {
     this.sounds = new Sounds();
     this.siren = new Siren(this.sirenAudio);
     this._controls();
+    this.notifier = new Notifier(this.topic, (t) => this.note(t));
     // Lance tout de suite un son vide : l'iPhone n'autorise la lecture que pendant l'appui.
     this.audio.srcObject = this.sounds.silence();
     this.audio.play()?.catch(() => {});
@@ -311,6 +314,12 @@ export class Parent {
     this.lastTick = now;
     this._volume();
     this.siren.tick();
+    const kind = this.alarm?.kind;
+    this.notifier.tick(
+      kind === 'lost' ? 'La chambre ne répond plus. Va voir le bébé.'
+        : kind === 'mic' ? 'Le son de la chambre ne passe plus. Va voir le bébé.'
+          : kind === 'cry' && this.muted ? 'Bruit fort dans la chambre.' : null,
+      document.visibilityState !== 'visible');
     if (this.alarm) this._ring(this.alarm.kind === 'cry' ? 'chime' : 'siren');
     if (gap > 5000) { // l'iPhone avait endormi la page
       this.sleptFor = gap;
