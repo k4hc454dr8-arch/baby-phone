@@ -12,6 +12,8 @@ if (key) save(key);
 function draw(done) {
   $('a-key').hidden = Boolean(key);
   $('a-go').hidden = !app && Boolean(key);
+  $('a-stop').hidden = !(app && key && done);
+  $('a-go').classList.toggle('alt', Boolean(done));
   if (!key) {
     $('a-text').textContent = "Colle ici la clé d'alerte.";
     $('a-go').textContent = 'Valider';
@@ -56,5 +58,13 @@ $('a-go').onclick = async () => {
     say('');
     draw(true);
   } catch (e) { say(`Ça n'a pas marché (${e?.message || e?.name}).`); }
+};
+$('a-stop').onclick = async () => {
+  say('Arrêt…');
+  try {
+    await tell(key, 'hush');
+    (await (await reg).getNotifications?.())?.forEach((n) => n.close());
+    say("Alarme arrêtée. Va voir le bébé, puis relance l'écoute dans Safari.");
+  } catch (e) { say(`Arrêt impossible (${e?.message || e?.name}). Vérifie ta connexion.`); }
 };
 draw(false);

@@ -3,7 +3,7 @@
 // Un seul foyer, une seule clé, gardée en secret (env.TOPIC) : personne d'autre ne peut s'en servir.
 import { DurableObject } from 'cloudflare:workers';
 
-const STATES = new Set(['ok', 'lost', 'mic', 'stop', 'test', 'sub']);
+const STATES = new Set(['ok', 'lost', 'mic', 'stop', 'hush', 'test', 'sub']);
 // Seuls les services de notification d'Apple et de Google sont acceptés.
 function endpoint(e) {
   try {
@@ -55,6 +55,15 @@ export class Watch extends DurableObject {
     }
     if (s === 'stop') { await st.deleteAlarm(); await st.delete('w'); return { ok: true }; }
     const now = Date.now();
+    if (s === 'hush') { // « Arrêter l'alarme » : silence pour cette panne, 30 min au plus
+      await st.deleteAlarm();
+      await st.delete('w');
+      await st.put('hush', now + 1800000);
+      return { ok: true };
+    }
+    const hush = (await st.get('hush')) ?? 0;
+    if (hush && (s === 'ok' || now > hush)) await st.delete('hush');
+    else if (hush) return { ok: true };
     const old = await st.get('w');
     const bad = away && s !== 'ok';
     const w = { s, bad, last: now, n: bad && old?.bad ? old.n : 0 };
@@ -73,7 +82,7 @@ export class Watch extends DurableObject {
     const silent = now - w.last >= this.dead;
     if (!w.bad && !silent) { await st.setAlarm(w.last + this.dead); return; }
     w.n += 1;
-    const max = w.bad && !silent ? 40 : 15; // on ne sonne pas sans fin si l'iPhone a disparu
+    const max = w.bad && !silent ? 40 : 5; // Safari fermé : 5 rappels, pas plus
     await st.put('w', w);
     await this.push();
     // Pendant l'envoi, l'iPhone a pu redonner des nouvelles : on relit avant de programmer la suite.
