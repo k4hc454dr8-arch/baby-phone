@@ -182,7 +182,7 @@ export class Account extends DurableObject {
         }),
         signal: AbortSignal.timeout(10000),
       });
-      if (!r.ok) console.log('mail', r.status, (await r.text()).slice(0, 200));
+      console.log('mail', r.status, (await r.text()).slice(0, 200));
     } catch (e) { console.log('mail', String(e)); }
   }
 
