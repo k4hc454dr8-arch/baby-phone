@@ -1,5 +1,5 @@
 // Toujours la version en ligne si possible ; sinon la copie gardée sur le téléphone.
-const CACHE = 'copie-test-v3';
+const CACHE = 'copie-test-v4';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/account.js', 'js/scan.js', 'vendor/jsqr.mjs', 'fonts/gabarito.woff2', 'js/config.js', 'js/crypto.js', 'js/mqtt.js', 'js/signal.js',
   'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'js/siren.js', 'js/alert.js', 'js/talk.js', 'js/push.js', 'js/night.js', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

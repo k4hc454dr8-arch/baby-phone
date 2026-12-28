@@ -728,6 +728,11 @@ function drawParent() {
   }
 }
 
+// L'iPhone peut ignorer l'interdiction de zoomer écrite dans la page : on bloque aussi le geste à deux doigts.
+for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('dblclick', (e) => e.preventDefault());
+
 // --- Lancement : la lune se remplit pendant le compte à rebours. Un appui passe l'attente. ---
 function splash(then) {
   const el = $('splash');

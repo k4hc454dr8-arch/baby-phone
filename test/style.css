@@ -63,7 +63,7 @@ section{display:flex;flex-direction:column;gap:16px;animation:in .16s ease-out}
 label{display:flex;flex-direction:column;gap:6px;color:var(--mist);font-size:16px}
 input:not([type=range]),textarea{width:100%;min-height:54px;border-radius:14px;border:1.5px solid var(--dusk);background:#211b3b;color:var(--milk);padding:12px 16px;font-size:17px}
 input:focus,textarea:focus{outline:0;border-color:var(--moon)}
-textarea{font:15px/1.4 ui-monospace,Menlo,monospace}
+textarea{font:16px/1.4 ui-monospace,Menlo,monospace}
 .mono{font:600 19px ui-monospace,Menlo,monospace!important;text-transform:uppercase}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .two>*{min-width:0}
@@ -216,3 +216,9 @@ details.panel[open]{padding-bottom:18px}
 details.panel .main{width:100%;margin-top:16px}
 #dark{color:#6b638a;text-align:center}
 #dark-clock{position:absolute;left:0;right:0;top:32%;font:500 76px/1 var(--round);color:#4d4668;font-variant-numeric:tabular-nums}
+
+/* Comme une vraie appli : pas de zoom, pas de rebond, pas de texte sélectionné par erreur */
+html{touch-action:pan-y;overscroll-behavior:none}
+body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,.code,.diag,.log{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+input[type=range]{touch-action:none}
