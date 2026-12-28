@@ -100,10 +100,10 @@ export function sameBox(a, b) {
 }
 
 // Attend la liste des chemins. Dès qu'un relais est trouvé, une demi-seconde de plus suffit.
-export function gathered(pc) {
+export function gathered(pc, relay) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((ok) => {
-    const t = setTimeout(ok, T.gather);
+    const t = setTimeout(ok, relay ? T.gatherRelay : T.gather);
     const done = () => { clearTimeout(t); ok(); };
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') done(); });
     pc.addEventListener('icecandidate', (e) => { if (e.candidate && / typ relay/.test(e.candidate.candidate)) setTimeout(done, 500); });

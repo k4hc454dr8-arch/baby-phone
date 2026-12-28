@@ -91,10 +91,12 @@ export class Baby {
     this.micOk = this.ctx.state === 'running' && track?.readyState === 'live' && !track.muted && now - this.lastSound < 6000;
     if (!this.micOk && this.ctx.state === 'running') this._repairMic();
 
+    for (const p of this.peers.values()) if (p.voice?.paused) p.voice.play().catch(() => {});
     const b = this.battery;
     const beat = JSON.stringify({
       l: Math.round(this.peak * 10) / 10,
       m: this.micOk,
+      k: this.voiced(2500),
       v: document.visibilityState === 'visible',
       b: b ? Math.round(b.level * 100) : null,
       c: b ? b.charging : null,
@@ -109,6 +111,8 @@ export class Baby {
     this.onUpdate();
   }
 
+  // Un parent parle-t-il, ou vient-il de parler ?
+  voiced(ms) { return [...this.peers.values()].some((p) => Date.now() - (p.talkAt ?? 0) < ms); }
   get listeners() { return [...this.peers.values()].filter((p) => p.dc.readyState === 'open').length; }
 
   async _message(m) {
@@ -145,11 +149,18 @@ export class Baby {
     const p = { pc, dc, cid: randomId(), lastPing: Date.now() };
     this.peers.set(pid, p);
     pc.oniceconnectionstatechange = () => { this.diag.ice = pc.iceConnectionState; };
-    dc.onopen = dc.onmessage = () => { p.lastPing = Date.now(); };
+    dc.onopen = () => { p.lastPing = Date.now(); };
+    dc.onmessage = (e) => { p.lastPing = Date.now(); if (e.data === 'T') p.talkAt = Date.now(); };
+    // Voix du parent : silence tant qu'il n'appuie pas sur « Parler ».
+    pc.ontrack = (e) => {
+      p.voice = new Audio();
+      p.voice.srcObject = new MediaStream([e.track]);
+      p.voice.play().catch(() => {});
+    };
     pc.addTrack(this.out.stream.getAudioTracks()[0], this.out.stream);
     try {
       await pc.setLocalDescription(await pc.createOffer());
-      await gathered(pc);
+      await gathered(pc, relay);
       if (this.peers.get(pid) !== p) return;
       p.offer = { t: 'offer', pid, cid: p.cid, relay, sdp: pc.localDescription.sdp };
       this.diag.mine = kinds(p.offer.sdp);
@@ -160,6 +171,7 @@ export class Baby {
   _close(pid) {
     const p = this.peers.get(pid);
     this.peers.delete(pid);
+    if (p?.voice) { p.voice.pause(); p.voice.srcObject = null; }
     try { p?.pc.close(); } catch { /* déjà fermé */ }
   }
 

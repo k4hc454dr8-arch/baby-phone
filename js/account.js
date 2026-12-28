@@ -35,7 +35,7 @@ async function unseal(lock, vault) {
 const WHY = {
   exists: 'Un compte existe déjà avec cet e-mail. Connecte-toi.',
   bad: "L'e-mail ou le mot de passe n'est pas bon.",
-  locked: "Trop d'essais. Attends 15 minutes, puis réessaie.",
+  locked: "Trop d'essais. Attends 15 minutes, ou choisis un nouveau mot de passe par e-mail.",
   slow: "Trop d'essais depuis cette connexion Internet. Réessaie plus tard.",
   full: "Les inscriptions sont fermées pour l'instant.",
   form: 'Vérifie les informations saisies.',

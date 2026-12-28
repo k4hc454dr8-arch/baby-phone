@@ -24,6 +24,18 @@ const mail = (v) => { const s = typeof v === 'string' ? v.trim().toLowerCase() :
 const isAuth = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
 const isVault = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{20,3000}$/.test(v);
 
+// D'où vient l'appel. En IPv6, une box a des milliards d'adresses : on ne garde que le début, commun à toute la box
+// (/64), et le début du quartier (/48), pour que changer la fin de l'adresse ne remette pas les compteurs à zéro.
+function places(ip) {
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4 || !ip.includes(':')) return { box: v4?.[1] ?? ip, area: null };
+  const [a, b] = ip.toLowerCase().split('%')[0].split('::');
+  const x = a ? a.split(':') : [];
+  const y = b ? b.split(':') : [];
+  const g = (b === undefined ? x : [...x, ...Array(Math.max(0, 8 - x.length - y.length)).fill('0'), ...y]).map((n) => n.replace(/^0+(?=.)/, ''));
+  return { box: `${g.slice(0, 4).join(':')}/64`, area: `${g.slice(0, 3).join(':')}/48` };
+}
+
 async function same(a, b) {
   const h = (s) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   const [x, y] = await Promise.all([h(a), h(b)]);
@@ -49,21 +61,25 @@ export default {
 };
 
 async function account(req, env, m, reply) {
-  const ip = env.GATE.get(env.GATE.idFromName(`ip:${await sha((req.headers.get('cf-connecting-ip') ?? '') + env.SALT)}`));
+  const { box, area } = places(req.headers.get('cf-connecting-ip') ?? '');
+  const gate = async (x) => env.GATE.get(env.GATE.idFromName(`ip:${await sha(x + env.SALT)}`));
+  // Une limite pour la box, une plus large pour le quartier.
+  const pass = async (what, max, span) => (await (await gate(box)).pass(what, max, span)) && (!area || (await (await gate(area)).pass(what, max * 3, span)));
+  const from = await sha(`compte:${area ?? box}${env.SALT}`); // empreinte : l'adresse elle-même n'est jamais gardée
   if (m?.a === 'signup' || m?.a === 'login') {
     const email = mail(m.email);
     if (!email || !isAuth(m.auth)) return reply(400, { ok: false, e: 'form' });
-    if (!(await ip.pass(m.a, m.a === 'signup' ? 5 : 40, m.a === 'signup' ? 86400000 : 3600000))) return reply(429, { ok: false, e: 'slow' });
+    if (!(await pass(m.a, m.a === 'signup' ? 5 : 40, m.a === 'signup' ? 86400000 : 3600000))) return reply(429, { ok: false, e: 'slow' });
     const id = await sha(email);
     const acc = env.ACCOUNT.get(env.ACCOUNT.idFromName(id));
-    if (m.a === 'login') { const r = await acc.login(id, m.auth); return reply(r.ok ? 200 : r.e === 'locked' ? 429 : 401, r); }
+    if (m.a === 'login') { const r = await acc.login(id, m.auth, from); return reply(r.ok ? 200 : r.e === 'locked' ? 429 : 401, r); }
     const first = name(m.first);
     const last = name(m.last);
     if (!first || !last || !isVault(m.vault)) return reply(400, { ok: false, e: 'form' });
     if (await acc.exists()) return reply(409, { ok: false, e: 'exists' });
     const total = env.GATE.get(env.GATE.idFromName('comptes'));
     if (!(await total.take(Number(env.MAX_ACCOUNTS)))) return reply(503, { ok: false, e: 'full' });
-    const r = await acc.signup(id, { first, last, email, auth: m.auth, vault: m.vault });
+    const r = await acc.signup(id, { first, last, email, auth: m.auth, vault: m.vault }, from);
     if (!r.ok) await total.give();
     return reply(r.ok ? 200 : 409, r);
   }
@@ -71,15 +87,15 @@ async function account(req, env, m, reply) {
   if (m?.a === 'forgot') {
     const email = mail(m.email);
     if (!email) return reply(400, { ok: false, e: 'form' });
-    if (!(await ip.pass('forgot', 5, 3600000))) return reply(429, { ok: false, e: 'slow' });
+    if (!(await pass('forgot', 5, 3600000))) return reply(429, { ok: false, e: 'slow' });
     const id = await sha(email);
     await env.ACCOUNT.get(env.ACCOUNT.idFromName(id)).forgot(id);
     return reply(200, { ok: true });
   }
   if (m?.a === 'link' || m?.a === 'reset') {
     const l = /^([0-9a-f]{64})\.([0-9a-f]{64})$/.exec(typeof m.l === 'string' ? m.l : '');
-    if (!l || !(await ip.pass('link', 30, 3600000))) return reply(400, { ok: false, e: 'link' });
-    const r = await env.ACCOUNT.get(env.ACCOUNT.idFromName(l[1])).reset(l[1], l[2], m);
+    if (!l || !(await pass('link', 30, 3600000))) return reply(400, { ok: false, e: 'link' });
+    const r = await env.ACCOUNT.get(env.ACCOUNT.idFromName(l[1])).reset(l[1], l[2], m, from);
     return reply(r.ok ? 200 : 400, r);
   }
   // Tout le reste demande d'être connecté. Le jeton contient l'adresse du compte (son empreinte) et un secret.
@@ -115,18 +131,39 @@ export class Account extends DurableObject {
   async exists() { return Boolean(await this.ctx.storage.get('a')); }
   me(a) { return { first: a.first, last: a.last, email: a.email }; }
 
-  // Vérifie le mot de passe transformé. 8 erreurs : compte bloqué 15 minutes.
-  async check(a, auth) {
+  // Vérifie le mot de passe transformé. 8 erreurs depuis un endroit : cet endroit attend 15 minutes, pas les autres.
+  // 50 erreurs en une heure depuis des endroits inconnus : tous les inconnus attendent. Là où un parent s'est déjà
+  // connecté, ça marche toujours. Ailleurs, il reste « Mot de passe oublié ».
+  async check(a, auth, from, home = false) {
+    if (!a) return 'bad';
     const st = this.ctx.storage;
     const now = Date.now();
-    const f = (await st.get('f')) ?? { n: 0, until: 0 };
-    if (f.until > now) return 'locked';
-    if (a && isAuth(auth) && (await same(await sha(a.salt + auth), a.hash))) { await st.delete('f'); return 'ok'; }
-    if (!a) return 'bad';
-    f.n += 1;
-    if (f.n >= 8) { f.n = 0; f.until = now + 900000; }
-    await st.put('f', f);
-    return 'bad';
+    const known = home || ((await st.get('known')) ?? []).some((x) => x.p === from && x.until > now);
+    const all = ((await st.get('tries')) ?? []).filter((x) => x.until > now || x.end > now);
+    const at = (p, span) => { let x = all.find((y) => y.p === p); if (!x) { x = { p, n: 0, until: 0, end: now + span }; all.push(x); } return x; };
+    const mine = at(from, 900000);
+    const rest = known ? null : at('*', 3600000);
+    if (mine.until > now || rest?.until > now) return 'locked';
+    // L'essai est compté AVANT la vérification : cent essais envoyés au même instant ne passent pas tous.
+    mine.n += 1;
+    mine.end = now + 900000;
+    if (mine.n >= 8) { mine.n = 0; mine.until = now + 900000; }
+    if (rest && ++rest.n >= 50) { rest.n = 0; rest.until = now + 900000; }
+    await st.put('tries', all.slice(-300));
+    if (!isAuth(auth) || !(await same(await sha(a.salt + auth), a.hash))) return 'bad';
+    // Bon mot de passe : cet essai ne compte plus.
+    const cur = ((await st.get('tries')) ?? []).filter((x) => x.p !== from);
+    const star = rest && cur.find((x) => x.p === '*');
+    if (star) { if (star.n) star.n -= 1; else { star.n = 49; star.until = 0; } }
+    await st.put('tries', cur);
+    if (!home) await this.trust(from);
+    return 'ok';
+  }
+  // Retient les 10 derniers endroits d'où un parent s'est connecté, 90 jours au plus.
+  async trust(from) {
+    const now = Date.now();
+    const list = ((await this.ctx.storage.get('known')) ?? []).filter((x) => x.p !== from && x.until > now).slice(-9);
+    await this.ctx.storage.put('known', [...list, { p: from, until: now + 90 * 86400000 }]);
   }
 
   async open(id) {
@@ -138,19 +175,20 @@ export class Account extends DurableObject {
     return `${id}.${s}`;
   }
 
-  async signup(id, p) {
+  async signup(id, p, from) {
     if (await this.exists()) return { ok: false, e: 'exists' };
     const salt = hex(16);
     const alert = `babyphone-${hex(9)}`;
     const a = { first: p.first, last: p.last, email: p.email, salt, hash: await sha(salt + p.auth), vault: p.vault, alert, at: Date.now() };
     await this.ctx.storage.put('a', a);
+    await this.trust(from);
     await this.env.WATCH.get(this.env.WATCH.idFromName(`k:${await sha(alert)}`)).enable();
     return { ok: true, t: await this.open(id), me: this.me(a), vault: a.vault, alert };
   }
 
-  async login(id, auth) {
+  async login(id, auth, from) {
     const a = await this.ctx.storage.get('a');
-    const r = await this.check(a, auth);
+    const r = await this.check(a, auth, from);
     if (r !== 'ok') return { ok: false, e: r };
     return { ok: true, t: await this.open(id), me: this.me(a), vault: a.vault, alert: a.alert };
   }
@@ -187,7 +225,7 @@ export class Account extends DurableObject {
   }
 
   // Sans nouveau mot de passe : vérifie juste le lien. Avec : change le mot de passe et déconnecte tous les téléphones.
-  async reset(id, secret, m) {
+  async reset(id, secret, m, from) {
     const st = this.ctx.storage;
     const a = await st.get('a');
     const r = await st.get('r');
@@ -198,7 +236,9 @@ export class Account extends DurableObject {
     await st.put('a', { ...a, salt, hash: await sha(salt + m.auth), vault: m.vault });
     await st.put('r', { sent: r.sent });
     await st.delete('s');
-    await st.delete('f');
+    await st.delete('tries');
+    await st.delete('known');
+    await this.trust(from);
     return { ok: true, t: await this.open(id), me: this.me(a), vault: m.vault, alert: a.alert };
   }
 
@@ -216,7 +256,7 @@ export class Account extends DurableObject {
       return { ok: true };
     }
     if (m.a === 'password' || m.a === 'delete') {
-      const r = await this.check(a, m.auth);
+      const r = await this.check(a, m.auth, `t:${h}`, true); // compté pour ce téléphone seulement
       if (r !== 'ok') return { ok: false, e: r };
       if (m.a === 'delete') {
         await this.env.WATCH.get(this.env.WATCH.idFromName(`k:${await sha(a.alert)}`)).disable();

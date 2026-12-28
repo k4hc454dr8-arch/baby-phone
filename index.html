@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://baby-phone-alerte.imagine-521945ed.workers.dev wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://test.mosquitto.org:8081; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Baby Phone">
 <meta name="theme-color" content="#1a1530">
 <title>Baby Phone</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,6 +14,20 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="js/account.js">
+<link rel="modulepreload" href="js/crypto.js">
+<link rel="modulepreload" href="js/config.js">
+<link rel="modulepreload" href="js/baby.js">
+<link rel="modulepreload" href="js/parent.js">
+<link rel="modulepreload" href="js/signal.js">
+<link rel="modulepreload" href="js/mqtt.js">
+<link rel="modulepreload" href="js/sound.js">
+<link rel="modulepreload" href="js/siren.js">
+<link rel="modulepreload" href="js/talk.js">
+<link rel="modulepreload" href="js/alert.js">
+<link rel="modulepreload" href="js/push.js">
+<link rel="modulepreload" href="js/night.js">
+<link rel="modulepreload" href="js/wake.js">
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -34,6 +49,11 @@
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></symbol>
     <symbol id="i-swap" viewBox="0 0 24 24"><path d="M5 9h13l-3.500-3.500M19 15H6l3.500 3.500"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 11.500V16M12 8v.1"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.500" width="6" height="10.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8.500a1 1 0 0 1-1 1h-4.500V15h-5v5.500H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19v-5M9.700 19V9M14.300 19v-7M19 19V5"/></symbol>
+    <symbol id="i-night" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h3.500L12 18V6L7.500 10zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h3.500L12 18V6L7.500 10zM15.500 9.500a4 4 0 0 1 0 5M18 7a7.500 7.500 0 0 1 0 10"/></symbol>
   </defs>
 </svg>
@@ -46,8 +66,7 @@
 
 <header id="bar" hidden>
   <button class="icon" id="bar-back" aria-label="Retour"><svg><use href="#i-back"/></svg></button>
-  <h2 id="bar-title"></h2>
-  <button class="icon" id="bar-gear" aria-label="Paramètres"><svg><use href="#i-gear"/></svg></button>
+  <span></span>
 </header>
 
 <main id="app" hidden>
@@ -67,7 +86,7 @@
       <button role="tab" id="t-mail" aria-controls="login-mail" aria-selected="false"><svg><use href="#i-mail"/></svg>E-mail</button>
     </div>
     <div id="login-qr" role="tabpanel" class="stack">
-      <p>Sur le téléphone déjà connecté, ouvre <b>Paramètres</b>, puis <b>Ajouter un téléphone</b>. Un QR code s'affiche.</p>
+      <p>Sur le téléphone déjà connecté, va dans <b>Réglages</b>, puis <b>Ajouter un téléphone</b>. Un QR code s'affiche.</p>
       <button class="main" id="scan-go">Scanner le QR code</button>
       <button class="link" id="code-go">Taper le code à la place</button>
     </div>
@@ -115,7 +134,7 @@
       <p class="small" id="u-hint">10 caractères au moins.</p>
       <p class="error" id="u-error" role="alert"></p>
       <button class="main" id="u-go">Créer mon compte</button>
-      <p class="small">Ces informations servent seulement à te connecter. Le son n'est jamais enregistré. Tu peux supprimer ton compte dans les paramètres.</p>
+      <p class="small">Ces informations servent seulement à te connecter. Le son n'est jamais enregistré. Tu peux supprimer ton compte dans les réglages.</p>
     </form>
     <p class="foot">Déjà un compte ? <button class="link in" id="to-login">Se connecter</button></p>
   </section>
@@ -145,14 +164,29 @@
     <button class="link" id="role-no" hidden>Annuler</button>
   </section>
 
-  <section id="s-ready" class="low" hidden>
-    <svg class="moon big" id="home-moon" viewBox="0 0 100 100" aria-hidden="true"><circle class="disc" cx="50" cy="50" r="38"/><rect class="lit" width="100" height="100" mask="url(#moon-mask)"/></svg>
-    <h1 id="ready-title"></h1>
+  <section id="s-ready" class="tabbed" hidden>
+    <div class="hello">
+      <h1 id="ready-title"></h1>
+      <svg class="moon" id="home-moon" viewBox="0 0 100 100" aria-hidden="true"><circle class="disc" cx="50" cy="50" r="38"/><rect class="lit" width="100" height="100" mask="url(#moon-mask)"/></svg>
+    </div>
+    <p class="soft" id="ready-sub"></p>
+    <div class="group" id="ready-cards">
+      <button class="row tall" id="ready-add"><svg><use href="#i-crib"/></svg><span><b>Téléphone de la chambre</b><em id="ready-add-now"></em></span><svg><use href="#i-next"/></svg></button>
+      <button class="row tall" id="ready-notif"><svg><use href="#i-bell"/></svg><span><b>Alertes hors de l'appli</b><em id="ready-notif-now"></em></span><svg><use href="#i-next"/></svg></button>
+      <button class="row tall" id="ready-last"><svg><use href="#i-chart"/></svg><span><b>Dernière écoute</b><em id="ready-last-now"></em></span><svg><use href="#i-next"/></svg></button>
+    </div>
     <ul class="checks" id="ready-list"></ul>
     <p class="error" id="ready-error" role="alert"></p>
-    <button class="main" id="ready-go"></button>
-    <button class="main alt" id="ready-add" hidden>Ajouter le téléphone de la chambre</button>
+    <button class="main go" id="ready-go"></button>
     <button class="main alt" id="ready-install" hidden>Installer sur ce téléphone</button>
+  </section>
+
+  <section id="s-alarm" class="low" hidden>
+    <svg class="moon big red" viewBox="0 0 100 100" aria-hidden="true"><circle class="disc" cx="50" cy="50" r="38"/><rect class="lit" width="100" height="100" mask="url(#moon-mask)"/></svg>
+    <h1>L'écoute s'est coupée</h1>
+    <p>Va voir le bébé. Ensuite, vérifie le téléphone de la chambre et relance l'écoute.</p>
+    <button class="main alarm" id="alarm-stop">Arrêter l'alarme</button>
+    <p class="error" id="alarm-state" role="status"></p>
   </section>
 
   <section id="s-pair" hidden>
@@ -166,17 +200,17 @@
     <button class="link" id="new-code">Changer le code (l'ancien ne marchera plus)</button>
   </section>
 
-  <section id="s-settings" hidden>
+  <section id="s-settings" class="tabbed" hidden>
+    <h1>Réglages</h1>
     <button class="who" id="set-account"><span class="face" id="set-face"></span><span><b id="set-name"></b><em id="set-mail"></em></span><svg><use href="#i-next"/></svg></button>
     <div class="group">
       <button class="row" id="set-pair"><svg><use href="#i-add"/></svg><span>Ajouter un téléphone</span><svg><use href="#i-next"/></svg></button>
-      <button class="row" id="set-role"><svg><use href="#i-swap"/></svg><span>Place de ce téléphone</span><em id="set-role-now"></em><svg><use href="#i-next"/></svg></button>
+      <button class="row" id="set-role"><svg><use href="#i-swap"/></svg><span>Place du téléphone</span><em id="set-role-now"></em><svg><use href="#i-next"/></svg></button>
     </div>
     <div class="group" id="set-parent">
       <label class="row"><svg><use href="#i-sound"/></svg><span>Alerte de bruit</span><select id="set-sens" aria-label="Alerte de bruit"></select></label>
-      <button class="row" id="set-notif"><svg><use href="#i-bell"/></svg><span>Notifications</span><em id="set-notif-now"></em><svg><use href="#i-next"/></svg></button>
+      <button class="row" id="set-notif"><svg><use href="#i-bell"/></svg><span>Alertes</span><em id="set-notif-now"></em><svg><use href="#i-next"/></svg></button>
       <button class="row" id="ready-relay"><svg><use href="#i-link"/></svg><span>Relais de secours</span><em id="set-relay-now"></em><svg><use href="#i-next"/></svg></button>
-      <button class="row" id="set-log"><svg><use href="#i-list"/></svg><span>Journal</span><svg><use href="#i-next"/></svg></button>
     </div>
     <div class="group">
       <button class="row" id="set-about"><svg><use href="#i-info"/></svg><span>Bien utiliser l'appli</span><svg><use href="#i-next"/></svg></button>
@@ -209,15 +243,18 @@
   </section>
 
   <section id="s-notif" hidden>
-    <h1>Notifications</h1>
-    <p>Elles te préviennent si l'écoute se coupe pendant que tu es sur une autre appli.</p>
-    <ol class="steps">
-      <li>Appuie sur <b>Installer l'icône</b>, puis sur <b>Partager</b> et <b>Sur l'écran d'accueil</b>.</li>
-      <li>Ouvre l'icône <b>Alerte bébé</b> et active les notifications.</li>
+    <h1>Alertes hors de l'appli</h1>
+    <p>Baby Phone te prévient si l'écoute se coupe pendant que tu es sur une autre appli.</p>
+    <p class="on" id="notif-on" hidden>Activées sur ce téléphone</p>
+    <ol class="steps" id="notif-steps" hidden>
+      <li>Dans Safari, appuie sur <b>Partager</b>, puis sur <b>Sur l'écran d'accueil</b>.</li>
+      <li>Ouvre l'icône <b>Baby Phone</b> et connecte-toi avec ton e-mail.</li>
+      <li>Reviens ici et active les alertes.</li>
     </ol>
-    <button class="main" id="notif-install">Installer l'icône</button>
-    <button class="main alt" id="notif-try">Envoyer un essai</button>
+    <button class="main" id="notif-go">Activer les alertes</button>
+    <button class="main" id="notif-try">Envoyer un essai</button>
     <p class="error" id="notif-state" role="status"></p>
+    <button class="link" id="notif-off">Désactiver sur ce téléphone</button>
     <p class="small">Le mode silencieux et « Ne pas déranger » peuvent couper leur son. Pour la nuit, garde Baby Phone ouvert à l'écran.</p>
   </section>
 
@@ -232,10 +269,19 @@
     <p class="small">Le relais transporte le son chiffré, sans pouvoir l'écouter.</p>
   </section>
 
-  <section id="s-log" hidden>
-    <h1>Journal</h1>
-    <p class="soft" id="log-none">Rien pour l'instant. Le journal se remplit pendant l'écoute.</p>
-    <ol class="log" id="log-list"></ol>
+  <section id="s-log" class="tabbed" hidden>
+    <h1>Activité</h1>
+    <p class="soft" id="log-none">Rien pour l'instant. Après ta première écoute, tu verras ici sa durée, les bruits et les coupures.</p>
+    <div class="card" id="last" hidden>
+      <p class="soft" id="last-when"></p>
+      <p class="huge" id="last-time"></p>
+      <div class="bars" id="last-bars" role="img" aria-label="Courbe du son pendant l'écoute"></div>
+      <p class="ends"><span id="last-a"></span><span id="last-b"></span></p>
+      <p class="facts"><span><b id="last-cries"></b><i id="last-cries-t"></i></span><span><b id="last-cuts"></b><i id="last-cuts-t"></i></span></p>
+    </div>
+    <div id="older" class="stack" hidden><h3>Écoutes d'avant</h3><div class="group" id="older-list"></div></div>
+    <div id="events" class="stack" hidden><h3>Événements</h3><ol class="log" id="event-list"></ol></div>
+    <details id="log-all" hidden><summary>Journal technique</summary><ol class="log" id="log-list"></ol></details>
   </section>
 
   <section id="s-about" hidden>
@@ -261,22 +307,31 @@
   </section>
 
   <section id="s-parent" class="live" hidden>
-    <p class="tag" id="p-tag">Avec moi</p>
+    <p class="chips"><span class="chip" id="p-link"></span><span class="chip" id="p-bat"></span></p>
     <div class="ring" id="p-ring"><i></i><i></i><svg class="moon" viewBox="0 0 100 100" aria-hidden="true"><circle class="disc" cx="50" cy="50" r="38"/><rect class="lit" width="100" height="100" mask="url(#moon-mask)"/></svg></div>
     <h1 id="p-state" role="status"></h1>
     <p id="p-info" class="soft"></p>
     <p class="warn" id="p-warn" role="alert"></p>
     <button class="main alarm" id="p-ack" hidden>J'ai compris, arrêter la sonnerie</button>
-    <button class="main" id="p-unlock" hidden>Débloquer la liaison</button>
-    <div class="pair">
-      <button class="main alt" id="p-mute" aria-pressed="false">Couper le son</button>
-      <button class="main alt" id="p-test">Tester l'alarme</button>
+    <button class="main" id="p-relay" hidden>Ajouter le relais</button>
+    <button class="main alt" id="p-unlock" hidden>Essayer sans relais</button>
+    <div class="card slim" id="p-strip">
+      <p class="ends"><span>10 dernières minutes</span></p>
+      <div class="bars" id="p-bars" aria-hidden="true"><b id="p-line"></b></div>
     </div>
-    <div class="panel">
+    <div class="dock">
+      <button class="round" id="p-mute" aria-pressed="false" aria-labelledby="p-mute-t"><svg aria-hidden="true"><use id="p-mute-i" href="#i-sound"/></svg></button>
+      <button class="talk" id="p-talk" aria-pressed="false" aria-labelledby="p-talk-t" disabled><svg aria-hidden="true"><use href="#i-mic"/></svg></button>
+      <button class="round" id="p-dark" aria-labelledby="p-dark-t"><svg aria-hidden="true"><use href="#i-night"/></svg></button>
+      <span id="p-mute-t">Couper le son</span><span id="p-talk-t">Parler</span><span id="p-dark-t">Écran de nuit</span>
+    </div>
+    <p class="small mid" id="p-talk-s" role="status"></p>
+    <details class="panel"><summary>Alerte de bruit et alarme</summary>
       <label class="slide" for="p-sens"><span>Alerte de bruit</span><output id="p-sens-out"></output></label>
       <input type="range" id="p-sens" min="0" max="4" step="1">
       <div class="meter" aria-hidden="true"><i id="p-level"></i><b id="p-mark"></b></div>
-    </div>
+      <button class="main alt" id="p-test">Tester l'alarme</button>
+    </details>
     <button class="hold" id="p-stop"><i></i><span>Rester appuyé pour arrêter</span></button>
     <details><summary>Détails de la liaison</summary>
       <p class="diag" id="p-diag"></p>
@@ -287,7 +342,12 @@
     <audio id="p-siren" playsinline></audio>
   </section>
 </main>
+<nav id="tabs" hidden>
+  <button id="tab-home"><svg aria-hidden="true"><use href="#i-home"/></svg>Accueil</button>
+  <button id="tab-log"><svg aria-hidden="true"><use href="#i-chart"/></svg>Activité</button>
+  <button id="tab-set"><svg aria-hidden="true"><use href="#i-gear"/></svg>Réglages</button>
+</nav>
 <noscript>Cette appli a besoin de JavaScript.</noscript>
-<div id="dark" hidden><span id="dark-dot"></span><p id="dark-text"></p></div>
+<div id="dark" hidden><p id="dark-clock"></p><span id="dark-dot"></span><p id="dark-text"></p></div>
 </body>
 </html>

@@ -5,6 +5,7 @@ import { Signal, cleanRelay, gathered, iceConfig, kinds, sameBox } from './signa
 import { Beacon } from './alert.js';
 import { Siren } from './siren.js';
 import { Sounds } from './sound.js';
+import { Talk } from './talk.js';
 
 export class Parent {
   constructor(audio, sirenAudio, onUpdate) {
@@ -24,6 +25,11 @@ export class Parent {
     this.mode = 'web';
     this.relayAccess = null;
     this.alertKey = null;
+    this.talk = new Talk((freed) => {
+      this._volume();
+      if (freed) this.touch(); // l'iPhone peut avoir mis la lecture en pause en ouvrant le micro
+      this.onUpdate();
+    });
     this.diag = { offers: 0, fails: 0, mine: '-', theirs: '-', box: '?', ice: '-' };
   }
 
@@ -46,9 +52,10 @@ export class Parent {
     this._attempt();
   }
 
-  note(text) {
-    this.log.unshift({ at: Date.now(), text });
-    this.log.length = Math.min(this.log.length, 40);
+  // big : événement utile aux parents. Le reste ne sert qu'à comprendre une panne.
+  note(text, big = false) {
+    this.log.unshift(big ? { at: Date.now(), text, big } : { at: Date.now(), text });
+    this.log.length = Math.min(this.log.length, 120);
     this.onNote?.(this.log);
   }
 
@@ -70,6 +77,7 @@ export class Parent {
 
   _hangup() {
     clearInterval(this.caller);
+    this.talk.close();
     this.pid = this.cid = this.answer = null;
     const pc = this.pc;
     this.pc = null;
@@ -90,7 +98,8 @@ export class Parent {
     clearInterval(this.caller);
     this.attemptAt = Date.now();
     const pid = this.pid;
-    const pc = new RTCPeerConnection(iceConfig(this.relayAccess ?? cleanRelay(m.relay)));
+    const relay = this.relayAccess ?? cleanRelay(m.relay);
+    const pc = new RTCPeerConnection(iceConfig(relay));
     this.pc = pc;
     pc.oniceconnectionstatechange = () => {
       if (this.pc !== pc) return;
@@ -117,8 +126,10 @@ export class Parent {
     };
     try {
       await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+      if (this.pc !== pc) return;
+      this.talk.prepare(pc);
       await pc.setLocalDescription(await pc.createAnswer());
-      await gathered(pc);
+      await gathered(pc, relay);
       if (this.pc !== pc) return;
       this.diag.mine = kinds(pc.localDescription.sdp);
       this.diag.box = sameBox(pc.localDescription.sdp, m.sdp);
@@ -182,10 +193,19 @@ export class Parent {
   _volume() {
     // Hors de la page, l'iPhone coupe la lecture « web » : on passe alors par la balise.
     const web = this.mode === 'web' && this.sounds?.ok && document.visibilityState === 'visible';
-    if (this.gain) this.gain.gain.value = web && !this.muted ? 1.5 : 0;
-    const mute = !this.borrowed && (web || this.muted);
+    if (this.gain) this.gain.gain.value = web && !this.muted && !this.talk.on ? 1.5 : 0;
+    const mute = !this.borrowed && (web || this.muted || this.talk.on);
     if (this.audio.muted !== mute) this.audio.muted = mute;
   }
+  // On ne parle que si l'écoute va bien. Parler répond aussi à l'alerte de bruit.
+  get canTalk() { return this.state === 'live' && Boolean(this.talk.sender) && document.visibilityState === 'visible' && [undefined, 'cry'].includes(this.alarm?.kind) && !this.testing; }
+  speak() {
+    if (!this.canTalk) return;
+    if (this.alarm) this.acknowledge();
+    this.talk.press(this.dc);
+  }
+  hush() { this.talk.lift(); }
+
   setMuted(m) { this.muted = m; this._volume(); }
   setMode(m) { this.mode = m; this._volume(); this.touch(); }
 
@@ -243,7 +263,7 @@ export class Parent {
     const now = Date.now();
     this.lastBeat = now;
     if (this.state !== 'live') {
-      this.note(this.state === 'lost' ? 'Liaison rétablie' : 'Relié à la chambre');
+      this.note(this.state === 'lost' ? 'Liaison rétablie' : 'Relié à la chambre', true);
       this.state = 'live';
       this.liveAt = now;
       this.packets = null;
@@ -255,21 +275,24 @@ export class Parent {
       if (this.alarm?.kind === 'lost') this._clear();
     }
     this.level = Math.max(-100, Math.min(0, b.l));
+    this.night?.beat(this.level);
     this.visible = b.v !== false;
     const pct = Number.isFinite(b.b) ? b.b : null;
-    if (this.charging === true && b.c === false) { this.note('Chargeur débranché dans la chambre'); this.sounds.once('chime'); }
+    if (this.charging === true && b.c === false) { this.note('Chargeur débranché dans la chambre', true); this.sounds.once('chime'); }
     this.charging = typeof b.c === 'boolean' ? b.c : null;
     this.battery = pct;
     const low = pct !== null && pct <= 20 && this.charging === false;
-    if (low && !this.lowBattery) { this.note(`Batterie faible dans la chambre : ${pct} %`); this.sounds.once('chime'); }
+    if (low && !this.lowBattery) { this.note(`Batterie faible dans la chambre : ${pct} %`, true); this.sounds.once('chime'); }
     this.lowBattery = low;
 
     if (b.m === false) this.micBadAt ??= now; else this.micBadAt = null;
 
     // Pleurs : bruit fort et qui dure (4 mesures sur 6, soit environ 2 s), pas un simple choc.
-    this.recent.push(this.level >= SENS[this.sens]);
+    // La voix d'un parent, entendue par le micro de la chambre, n'est pas un pleur.
+    const voice = this.talk.echo || b.k === true;
+    this.recent.push(!voice && this.level >= SENS[this.sens]);
     if (this.recent.length > 6) this.recent.shift();
-    if (this.level >= SENS[this.sens]) this.loudAt = now;
+    if (!voice && this.level >= SENS[this.sens]) this.loudAt = now;
     // Rien pendant les 15 premières secondes : on vient de manipuler les téléphones, il y a toujours du bruit.
     const settled = now - this.liveAt > 15000;
     if (settled && this.recent.filter(Boolean).length >= 4) this._raise('cry', 'Bruit fort dans la chambre');
@@ -302,7 +325,8 @@ export class Parent {
     this.state = 'lost';
     this.lostAt = Date.now();
     this.level = -100;
-    this.note('Liaison coupée');
+    this.note('Liaison coupée', true);
+    this.night?.add('cuts');
     if (this.alarm && this.alarm.kind !== 'lost') this._clear();
     this._attempt();
     this.onUpdate();
@@ -336,7 +360,7 @@ export class Parent {
         const deaf = now - this.flowAt > T.audioDead || (this.pausedAt && now - this.pausedAt > T.audioDead);
         const mic = this.micBadAt && now - this.micBadAt > 3000;
         if (deaf || mic) this._raise('mic', 'Le son de la chambre ne passe plus');
-        else if (this.alarm?.kind === 'mic') { this.note('Le son est revenu'); this._clear(); }
+        else if (this.alarm?.kind === 'mic') { this.note('Le son est revenu', true); this._clear(); }
       }
     } else {
       const almost = ['connected', 'completed'].includes(this.pc?.iceConnectionState);
@@ -351,7 +375,9 @@ export class Parent {
     if (Date.now() < (this.snoozed[kind] || 0)) return;
     if (this.alarm?.kind === kind || (this.alarm && kind === 'cry')) return; // une panne passe avant les pleurs
     this.alarm = { kind, since: Date.now() };
-    this.note(text);
+    this.note(text, true);
+    if (kind === 'cry') this.night?.add('cries');
+    if (kind !== 'cry') this.talk.lift(); // la sirène ne doit pas partir dans la chambre
     this._ring(kind === 'cry' ? 'chime' : 'siren');
   }
   _clear() { this.alarm = null; this._quiet(); }
@@ -383,6 +409,7 @@ export class Parent {
 
   stop() {
     this.stopped = true;
+    this.night?.save();
     clearInterval(this.tick);
     clearInterval(this.stats);
     this._stopTest();

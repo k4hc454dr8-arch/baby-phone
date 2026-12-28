@@ -1,0 +1,18 @@
+# Lance tous les essais à chaque modification, sans toucher au vrai serveur.
+name: Essais
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  essais:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: mkdir /tmp/outils && cd /tmp/outils && npm init -y > /dev/null && npm i miniflare@4 playwright@1 && npx playwright install --with-deps chromium
+      - run: cd /tmp/outils && node "$GITHUB_WORKSPACE/essais/serveur.mjs"
+      - run: cd /tmp/outils && node "$GITHUB_WORKSPACE/essais/appli.mjs"

@@ -12,3 +12,6 @@ Aide à l'écoute seulement : ce n'est pas un appareil médical, et il ne rempla
 `vendor/qrcode.mjs` : qrcode-generator, Kazuhiko Arase, licence MIT.
 
 `vendor/jsqr.mjs` : jsQR, Cosmo Wolfe, licence Apache 2.0. `fonts/gabarito.woff2` : Gabarito, licence OFL.
+
+`essais/` : essais automatiques du serveur et de l'appli (deux téléphones imités), lancés par GitHub à chaque modification. Tout doit être OK avant une mise en ligne.
+`test/` : ancienne copie de test. `alerte.html` : ancienne icône « Alerte bébé », remplacée par les alertes de l'appli.

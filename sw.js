@@ -1,7 +1,7 @@
 // Toujours la version en ligne si possible ; sinon la copie gardée sur le téléphone.
-const CACHE = 'baby-phone-v20';
+const CACHE = 'baby-phone-v21';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/account.js', 'js/scan.js', 'vendor/jsqr.mjs', 'fonts/gabarito.woff2', 'js/config.js', 'js/crypto.js', 'js/mqtt.js', 'js/signal.js',
-  'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'js/siren.js', 'js/alert.js', 'js/alerte-page.js', 'alerte.html', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'js/siren.js', 'js/alert.js', 'js/alerte-page.js', 'alerte.html', 'js/talk.js', 'js/push.js', 'js/night.js', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -27,10 +27,18 @@ self.addEventListener('fetch', (e) => {
   })());
 });
 
-// Notification envoyée par le serveur d'alerte. Il faut toujours l'afficher, sinon l'iPhone retire l'autorisation.
+// Alerte envoyée par le serveur. Il faut toujours l'afficher, sinon l'iPhone retire l'autorisation.
 self.addEventListener('push', (e) => {
-  e.waitUntil(self.registration.showNotification('Alarme Baby Phone', {
-    body: "L'écoute est coupée. Va voir le bébé, puis ouvre Baby Phone dans Safari.", icon: 'icons/icon-192.png', silent: false,
-  }));
+  e.waitUntil((async () => {
+    await self.registration.showNotification('Alarme Baby Phone', { body: "L'écoute est coupée. Va voir le bébé.", icon: 'icons/icon-192.png', silent: false });
+    await (await caches.open('etat')).put(new URL('alarme-marque', self.registration.scope).href, new Response(String(Date.now())));
+  })());
 });
-self.addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil(self.clients.openWindow('./alerte.html')); });
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const mine = all.find((c) => c.url.startsWith(self.registration.scope));
+    if (mine) await mine.focus(); else await self.clients.openWindow('./');
+  })());
+});
