@@ -52,9 +52,10 @@ export class Parent {
     this._attempt();
   }
 
-  note(text) {
-    this.log.unshift({ at: Date.now(), text });
-    this.log.length = Math.min(this.log.length, 40);
+  // big : événement utile aux parents. Le reste ne sert qu'à comprendre une panne.
+  note(text, big = false) {
+    this.log.unshift(big ? { at: Date.now(), text, big } : { at: Date.now(), text });
+    this.log.length = Math.min(this.log.length, 120);
     this.onNote?.(this.log);
   }
 
@@ -262,7 +263,7 @@ export class Parent {
     const now = Date.now();
     this.lastBeat = now;
     if (this.state !== 'live') {
-      this.note(this.state === 'lost' ? 'Liaison rétablie' : 'Relié à la chambre');
+      this.note(this.state === 'lost' ? 'Liaison rétablie' : 'Relié à la chambre', true);
       this.state = 'live';
       this.liveAt = now;
       this.packets = null;
@@ -274,13 +275,14 @@ export class Parent {
       if (this.alarm?.kind === 'lost') this._clear();
     }
     this.level = Math.max(-100, Math.min(0, b.l));
+    this.night?.beat(this.level);
     this.visible = b.v !== false;
     const pct = Number.isFinite(b.b) ? b.b : null;
-    if (this.charging === true && b.c === false) { this.note('Chargeur débranché dans la chambre'); this.sounds.once('chime'); }
+    if (this.charging === true && b.c === false) { this.note('Chargeur débranché dans la chambre', true); this.sounds.once('chime'); }
     this.charging = typeof b.c === 'boolean' ? b.c : null;
     this.battery = pct;
     const low = pct !== null && pct <= 20 && this.charging === false;
-    if (low && !this.lowBattery) { this.note(`Batterie faible dans la chambre : ${pct} %`); this.sounds.once('chime'); }
+    if (low && !this.lowBattery) { this.note(`Batterie faible dans la chambre : ${pct} %`, true); this.sounds.once('chime'); }
     this.lowBattery = low;
 
     if (b.m === false) this.micBadAt ??= now; else this.micBadAt = null;
@@ -323,7 +325,8 @@ export class Parent {
     this.state = 'lost';
     this.lostAt = Date.now();
     this.level = -100;
-    this.note('Liaison coupée');
+    this.note('Liaison coupée', true);
+    this.night?.add('cuts');
     if (this.alarm && this.alarm.kind !== 'lost') this._clear();
     this._attempt();
     this.onUpdate();
@@ -357,7 +360,7 @@ export class Parent {
         const deaf = now - this.flowAt > T.audioDead || (this.pausedAt && now - this.pausedAt > T.audioDead);
         const mic = this.micBadAt && now - this.micBadAt > 3000;
         if (deaf || mic) this._raise('mic', 'Le son de la chambre ne passe plus');
-        else if (this.alarm?.kind === 'mic') { this.note('Le son est revenu'); this._clear(); }
+        else if (this.alarm?.kind === 'mic') { this.note('Le son est revenu', true); this._clear(); }
       }
     } else {
       const almost = ['connected', 'completed'].includes(this.pc?.iceConnectionState);
@@ -372,7 +375,8 @@ export class Parent {
     if (Date.now() < (this.snoozed[kind] || 0)) return;
     if (this.alarm?.kind === kind || (this.alarm && kind === 'cry')) return; // une panne passe avant les pleurs
     this.alarm = { kind, since: Date.now() };
-    this.note(text);
+    this.note(text, true);
+    if (kind === 'cry') this.night?.add('cries');
     if (kind !== 'cry') this.talk.lift(); // la sirène ne doit pas partir dans la chambre
     this._ring(kind === 'cry' ? 'chime' : 'siren');
   }
@@ -405,6 +409,7 @@ export class Parent {
 
   stop() {
     this.stopped = true;
+    this.night?.save();
     clearInterval(this.tick);
     clearInterval(this.stats);
     this._stopTest();

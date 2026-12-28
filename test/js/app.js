@@ -4,6 +4,8 @@ import { SENS } from './config.js';
 import { Baby } from './baby.js';
 import { cleanKey, tell } from './alert.js';
 import { Parent } from './parent.js';
+import { Night, columns, lasted, nights } from './night.js';
+import { clearAlarm, disable, enable, lastAlarm, pushOk, refresh, refused } from './push.js';
 import { cleanRelay, parseRelay } from './signal.js';
 import { Scanner } from './scan.js';
 import { Wake } from './wake.js';
@@ -51,18 +53,17 @@ function adopt(x) {
 const saveShared = () => account.save(shared()).catch((e) => run?.note?.(`Compte non mis à jour (${e.message})`));
 
 // --- Navigation : barre du haut et bouton « retour » du téléphone ---
-const TITLES = { 's-settings': 'Paramètres' };
-const ROOTS = ['s-welcome', 's-ready', 's-role', 's-reset'];
+const ROOTS = ['s-welcome', 's-ready', 's-role', 's-reset', 's-log', 's-settings', 's-alarm'];
+const TABS = { 's-ready': 'tab-home', 's-log': 'tab-log', 's-settings': 'tab-set' };
 let here = null;
 function show(id) {
   if (here === 's-scan' && id !== 's-scan') { scanner?.stop(); scanner = null; }
   here = id;
   for (const s of document.querySelectorAll('section')) s.hidden = s.id !== id;
-  const live = id === 's-parent' || id === 's-baby';
-  $('bar').hidden = live || id === 's-welcome';
-  $('bar-back').style.visibility = ROOTS.includes(id) ? 'hidden' : 'visible';
-  $('bar-gear').style.visibility = id === 's-ready' ? 'visible' : 'hidden';
-  text('bar-title', TITLES[id] ?? (id === 's-ready' ? 'Baby Phone' : ''));
+  $('bar').hidden = ROOTS.includes(id) || id === 's-parent' || id === 's-baby';
+  $('tabs').hidden = !TABS[id];
+  $('tab-log').hidden = role === 'b';
+  for (const [k, t] of Object.entries(TABS)) if (k === id) $(t).setAttribute('aria-current', 'page'); else $(t).removeAttribute('aria-current');
   scrollTo(0, 0);
 }
 // Ouvre une page par-dessus ; « retour » revient à la précédente.
@@ -71,10 +72,12 @@ function root(id) { history.replaceState({ id }, ''); show(id); }
 addEventListener('popstate', (e) => {
   if (run) { history.pushState({ id: here }, ''); return; }
   const id = e.state?.id;
-  if (id === 's-settings') settings(false); else if (id && !ROOTS.includes(id) && id !== 's-scan') show(id); else home();
+  if (id === 's-settings') settings(); else if (id === 's-log') activity(); else if (id && !ROOTS.includes(id) && id !== 's-scan') show(id); else home();
 });
 $('bar-back').onclick = () => history.back();
-$('bar-gear').onclick = () => settings(true);
+$('tab-home').onclick = () => home();
+$('tab-log').onclick = () => activity();
+$('tab-set').onclick = () => settings();
 
 // L'écran qui convient selon ce que ce téléphone sait déjà.
 function home() {
@@ -118,6 +121,7 @@ $('login-mail').onsubmit = (e) => {
     if (!cleanRelay(x?.r) && readRelay()) saveShared(); // ce téléphone a le relais, pas le compte : on l'ajoute
     $('l-pass').value = '';
     if (role) home(); else askRole();
+    syncPush();
   });
 };
 $('l-lost').onclick = () => { $('f-mail').value = $('l-mail').value; text('f-state', ''); open('s-forgot'); };
@@ -246,24 +250,83 @@ function ready() {
   const baby = role === 'b';
   const { first } = account.me;
   text('ready-title', baby ? 'Prêt à écouter le bébé' : first ? `Bonjour ${first}` : 'Prêt pour la nuit');
-  const list = baby
-    ? ['Branche-le et pose-le à 1 ou 2 mètres du lit, câble hors de portée du bébé.', "Laisse l'appli ouverte, sans verrouiller."]
-    : ["Branche ce téléphone et garde l'écran allumé.", "Monte le volume, puis teste l'alarme une fois l'écoute lancée."];
-  if (isApple && !baby && installed) list.unshift("Ouvre plutôt cette page dans Safari : depuis l'écran d'accueil, l'iPhone peut couper le son.");
+  text('ready-sub', baby ? '' : "Branche ce téléphone et garde l'écran allumé pendant l'écoute.");
+  const list = baby ? ['Branche-le et pose-le à 1 ou 2 mètres du lit, câble hors de portée du bébé.', "Laisse l'appli ouverte, sans verrouiller."] : [];
   if (/CriOS|FxiOS|EdgiOS|OPiOS|Brave/.test(navigator.userAgent) && !baby) list.unshift('Sur iPhone, utilise Safari : les autres navigateurs peuvent bloquer la liaison.');
   if (navigator.brave && baby) list.unshift('Brave peut bloquer la liaison : ouvre plutôt cette page dans Chrome.');
   $('ready-list').replaceChildren(...list.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  $('ready-list').hidden = !list.length;
+  $('ready-cards').hidden = baby;
+  const todo = (id, ok, yes, no) => { text(id, ok ? yes : no); $(id).classList.toggle('todo', !ok); };
+  todo('ready-add-now', store.get('linked') === '1', 'Relié', 'À ajouter');
+  todo('ready-notif-now', store.get('push') === '1', 'Activées', 'À activer');
+  const [last] = nights(store);
+  $('ready-last').hidden = !last;
+  if (last) text('ready-last-now', `${lasted(last.end - last.at)}, ${count(last.cries, 'bruit fort', 'bruits forts')}`);
   text('ready-error', '');
   text('ready-go', baby ? 'Commencer' : 'Écouter la chambre');
   esc('ready-go', true);
-  $('ready-add').hidden = baby || store.get('linked') === '1';
   $('ready-install').hidden = !installPrompt;
   root('s-ready');
 }
+const count = (n, one, many) => `${n || 'aucun'} ${n > 1 ? many : one}`;
 $('ready-add').onclick = () => pair();
+$('ready-notif').onclick = () => notif();
+$('ready-last').onclick = () => activity();
 
-// --- Paramètres ---
-function settings(push) {
+// --- Activité ---
+function paint(box, levels, max) {
+  const line = box.querySelector('b');
+  const lim = SENS[readSens()];
+  const cols = columns(levels, max);
+  box.replaceChildren(...cols.map((l) => {
+    const i = document.createElement('i');
+    i.style.height = `${Math.max(6, bar(l) * 100)}%`;
+    if (l >= lim) i.className = 'loud';
+    return i;
+  }));
+  if (line) { line.style.bottom = `${bar(lim) * 100}%`; box.append(line); }
+}
+function activity() {
+  const all = nights(store);
+  const log = readLog();
+  const [last, ...older] = all;
+  $('log-none').hidden = Boolean(last || log.length);
+  $('last').hidden = !last;
+  if (last) {
+    text('last-when', day(last.at));
+    text('last-time', lasted(last.end - last.at));
+    paint($('last-bars'), last.curve, 60);
+    text('last-a', clock(last.at));
+    text('last-b', clock(last.end));
+    text('last-cries', String(last.cries));
+    text('last-cuts', String(last.cuts));
+    text('last-cries-t', last.cries > 1 ? 'bruits forts' : 'bruit fort');
+    text('last-cuts-t', last.cuts > 1 ? 'coupures' : 'coupure');
+  }
+  $('older').hidden = !older.length;
+  $('older-list').replaceChildren(...older.map((n) => {
+    const p = document.createElement('p');
+    p.className = 'row';
+    const a = document.createElement('span');
+    a.textContent = `${new Date(n.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}, ${clock(n.at)}`;
+    const b = document.createElement('em');
+    b.textContent = `${lasted(n.end - n.at)}, ${count(n.cries, 'bruit', 'bruits')}`;
+    p.append(a, b);
+    return p;
+  }));
+  const big = log.filter((x) => x.big).slice(0, 30);
+  $('events').hidden = !big.length;
+  $('event-list').replaceChildren(...big.map(logLine));
+  $('log-all').hidden = !log.length;
+  $('log-list').replaceChildren(...log.map(logLine));
+  root('s-log');
+}
+const clock = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const day = (t) => { const s = new Date(t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); return s[0].toUpperCase() + s.slice(1); };
+
+// --- Réglages ---
+function settings() {
   const m = account.me;
   text('set-name', account.in ? `${m.first} ${m.last}` : 'Créer un compte');
   text('set-mail', account.in ? m.email : 'Pour retrouver tes réglages sur tous tes téléphones');
@@ -271,9 +334,9 @@ function settings(push) {
   text('set-role-now', role === 'b' ? 'Chambre' : 'Avec moi');
   $('set-parent').hidden = role === 'b';
   $('set-sens').value = readSens();
-  text('set-notif-now', cleanKey(store.get('alert')) ? 'Prêtes' : 'À activer');
+  text('set-notif-now', store.get('push') === '1' ? 'Activées' : 'À activer');
   text('set-relay-now', readRelay() ? 'Enregistré' : 'Aucun');
-  if (push) open('s-settings'); else show('s-settings');
+  root('s-settings');
 }
 $('set-account').onclick = () => {
   if (!account.in) { text('u-error', ''); open('s-signup'); return; }
@@ -286,26 +349,59 @@ $('set-account').onclick = () => {
 $('set-pair').onclick = () => pair();
 $('set-role').onclick = () => askRole();
 $('set-about').onclick = () => open('s-about');
-$('set-log').onclick = () => {
-  const l = readLog();
-  $('log-none').hidden = l.length > 0;
-  $('log-list').replaceChildren(...l.map(logLine));
-  open('s-log');
-};
-$('set-notif').onclick = () => { text('notif-state', ''); open('s-notif'); };
-$('notif-install').onclick = () => {
-  const k = cleanKey(store.get('alert'));
-  if (!k) { text('notif-state', "Crée d'abord un compte, dans les paramètres."); return; }
-  location.href = `../alerte.html#k=${k}`;
+$('set-notif').onclick = () => notif();
+
+// --- Alertes hors de l'appli ---
+function notif(push = true) {
+  const on = store.get('push') === '1';
+  const icon = isApple && !installed; // l'iPhone n'autorise les alertes que depuis l'icône
+  $('notif-on').hidden = !on;
+  $('notif-steps').hidden = !icon;
+  $('notif-go').hidden = on || icon || !pushOk();
+  $('notif-try').hidden = $('notif-off').hidden = !on;
+  text('notif-state', icon || pushOk() ? '' : 'Ce navigateur ne permet pas les alertes.');
+  if (push) open('s-notif');
+}
+const setPush = (on) => { store.set('push', on ? '1' : ''); if (here === 's-notif') notif(false); };
+const alertKey = () => cleanKey(store.get('alert'));
+async function syncPush() {
+  try { const on = role !== 'b' && await refresh(alertKey()); store.set('push', on ? '1' : ''); if (here === 's-ready' && !run) ready(); } catch { /* hors connexion : on garde l'état connu */ }
+}
+$('notif-go').onclick = () => {
+  if (!alertKey()) { text('notif-state', "Crée d'abord un compte, dans les réglages."); return; }
+  working('notif-go', 'notif-state', 'Activation…', async () => {
+    if (refused() || !(await enable(alertKey()))) throw new Error('Les notifications sont refusées. Autorise-les dans les réglages du téléphone, Notifications, Baby TEST.');
+    setPush(true);
+  });
 };
 $('notif-try').onclick = async () => {
-  const k = cleanKey(store.get('alert'));
-  if (!k) { text('notif-state', "Crée d'abord un compte, dans les paramètres."); return; }
   text('notif-state', 'Envoi…');
   try {
-    text('notif-state', (await tell(k, 'test')).ok ? 'Elle arrive dans 10 secondes.' : "Aucune icône « Alerte bébé » activée pour l'instant.");
+    const r = await tell(alertKey(), 'test');
+    if (r.ok) store.set('trial', String(Date.now()));
+    text('notif-state', r.ok ? 'Va vite sur une autre appli : elle arrive dans 10 secondes.' : 'Ce téléphone n\'est plus inscrit. Désactive, puis active à nouveau.');
   } catch { text('notif-state', "Envoi impossible. Vérifie ta connexion Internet."); }
 };
+$('notif-off').onclick = async () => { try { await disable(); setPush(false); } catch (e) { text('notif-state', `Impossible (${e?.message || e?.name}).`); } };
+
+// Appli ouverte après une alerte : on propose tout de suite de l'arrêter.
+async function checkAlarm() {
+  const at = await lastAlarm();
+  if (!at) return;
+  if (run) { clearAlarm(); return; }
+  if (at - Number(store.get('trial') || 0) < 60000) { // c'était un essai
+    store.set('trial', '');
+    clearAlarm();
+    if (here === 's-notif') text('notif-state', "L'essai est bien arrivé.");
+    return;
+  }
+  if (Date.now() - at < 1800000 && role === 'p') { text('alarm-state', ''); root('s-alarm'); } else clearAlarm();
+}
+$('alarm-stop').onclick = () => working('alarm-stop', 'alarm-state', 'Arrêt…', async () => {
+  try { await tell(alertKey(), 'hush'); } catch { throw new Error("Arrêt impossible. Vérifie ta connexion Internet, puis réessaie."); }
+  await clearAlarm();
+  home();
+});
 $('acc-pass').onsubmit = (e) => {
   e.preventDefault();
   const [a, b] = [$('acc-old').value, $('acc-new').value];
@@ -322,7 +418,8 @@ $('del').onsubmit = (e) => {
   working('del-go', 'del-error', 'Suppression…', async () => { await account.remove($('del-pass').value); wipe(); });
 };
 function wipe() {
-  for (const k of ['relay', 'alert', 'linked', 'log']) store.set(k, '');
+  if (store.get('push') === '1') disable().catch(() => {});
+  for (const k of ['relay', 'alert', 'linked', 'log', 'push', 'nights', 'trial']) store.set(k, '');
   setCode(null);
   setRole(null);
   home();
@@ -392,7 +489,7 @@ $('ready-go').onclick = async () => {
   run = mine;
   history.pushState({ id: 's-ready' }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.relayAccess = readRelay(); mine.alertKey = cleanKey(store.get('alert')); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); drawSens(readSens()); }
+    if (role === 'p') { mine.relayAccess = readRelay(); mine.alertKey = cleanKey(store.get('alert')); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.night = new Night(store); clearAlarm(); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); drawSens(readSens()); }
     const started = mine.start(code);
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
@@ -438,6 +535,7 @@ addEventListener('beforeunload', (e) => { if (run) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => {
   if (run instanceof Parent) run._volume();
   if (run instanceof Parent && document.visibilityState !== 'visible') { run.talk.away(); run.note('Page quittée'); }
+  if (document.visibilityState === 'visible') checkAlarm();
   if (document.visibilityState !== 'visible' || !run) return;
   if (role === 'b') run.wake(); else run.note('Retour sur la page');
 });
@@ -449,9 +547,10 @@ function armDark() {
   // Noir tout seul après 30 s, mais seulement si le parent écoute vraiment.
   darkTimer = setTimeout(() => { if (run instanceof Baby && run.micOk && run.listeners) dark(); else if (run) armDark(); }, 30000);
 }
-function dark() { if (run && role === 'b') $('dark').hidden = false; }
+function dark() { if (!run) return; $('dark').hidden = false; if (role === 'p') drawParent(); else drawBaby(); }
 function light() { $('dark').hidden = true; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); if (run && role === 'b') armDark(); }
 $('b-dark').onclick = () => { dark(); document.documentElement.requestFullscreen?.()?.catch(() => {}); };
+$('p-dark').onclick = dark;
 $('dark').onclick = (e) => { e.stopPropagation(); light(); };
 $('s-baby').addEventListener('pointerdown', armDark);
 
@@ -466,6 +565,7 @@ function drawBaby() {
   $('b-ring').style.setProperty('--l', bar(run.level));
   const said = !run.micOk ? 'Micro en panne' : run.voiced(1000) ? 'Le parent parle' : n ? 'Le parent écoute' : 'En attente du parent';
   text('b-state', said);
+  text('dark-clock', clock(Date.now()));
   text('dark-text', `Écran de nuit\n${said}\nTouche pour rallumer`);
   text('b-info', n > 1 ? `${n} téléphones écoutent` : '');
   const w = [];
@@ -499,7 +599,8 @@ drawSens(readSens());
 function setMute(m) {
   if (run instanceof Parent) run.setMuted(m);
   $('p-mute').setAttribute('aria-pressed', m);
-  text('p-mute', m ? 'Remettre le son' : 'Couper le son');
+  text('p-mute-t', m ? 'Remettre le son' : 'Couper le son');
+  $('p-mute-i').setAttribute('href', m ? '#i-mute' : '#i-sound');
 }
 $('p-mute').onclick = () => { setMute(!run?.muted); drawParent(); };
 $('p-mode').onclick = () => {
@@ -550,7 +651,7 @@ $('relay-del').onclick = () => { store.set('relay', ''); history.back(); saveSha
 function readLog() {
   try {
     const l = JSON.parse(store.get('log') || '[]');
-    return Array.isArray(l) ? l.filter((x) => Number.isFinite(x?.at) && typeof x.text === 'string').slice(0, 40) : [];
+    return Array.isArray(l) ? l.filter((x) => Number.isFinite(x?.at) && typeof x.text === 'string').slice(0, 120) : [];
   } catch { return []; }
 }
 $('p-relay').onclick = () => { halt(); $('ready-relay').click(); };
@@ -565,6 +666,7 @@ function logLine(x) {
   return li;
 }
 let logTop = null;
+let stripSig = '';
 
 function drawParent() {
   if (!(run instanceof Parent)) return;
@@ -581,13 +683,27 @@ function drawParent() {
   $('p-talk').disabled = t === 'off' && !run.canTalk;
   $('p-talk').classList.toggle('on', t === 'on');
   $('p-talk').setAttribute('aria-pressed', t === 'on');
-  text('p-talk-t', t === 'on' ? 'Parle, le bébé t\'entend' : t === 'opening' ? 'Ouverture du micro…' : 'Parler');
-  text('p-talk-s', run.talk.error || (t === 'on' ? 'Relâche pour écouter à nouveau.' : live ? 'Reste appuyé pendant que tu parles.' : ''));
+  text('p-talk-t', t === 'on' ? 'Parle…' : t === 'opening' ? 'Attends…' : 'Parler');
+  text('p-talk-s', run.talk.error || (t === 'on' ? 'Le bébé t\'entend. Relâche pour écouter.' : live ? 'Reste appuyé sur Parler, puis parle.' : ''));
   if (a && $('p-ack').hidden) scrollTo(0, 0);
   $('p-ack').hidden = !a;
   const pct = run.battery;
+  $('p-link').dataset.s = broken ? 'bad' : live ? 'ok' : 'wait';
+  text('p-link', broken ? 'Coupé' : live ? 'En direct' : 'Connexion');
+  text('p-bat', live && pct != null ? `Chambre ${pct} %${run.charging ? ', en charge' : ''}` : '');
+  $('p-bat').classList.toggle('low-bat', Boolean(run.lowBattery));
   text('p-info', !live ? (run.state === 'lost' ? 'Va voir le bébé. Je tente de rétablir la liaison.' : "Rien n'est écouté pour l'instant.")
-    : pct == null ? '' : `Batterie de la chambre : ${pct} %${run.charging ? ', en charge' : ''}`);
+    : `Depuis ${lasted(Date.now() - run.night.now.at)}`);
+  $('p-strip').hidden = !run.night.live || Boolean(a) || broken; // en cas d'alarme, l'essentiel d'abord
+  const top = run.night.strip.at(-1);
+  const sig = `${run.night.strip.length}/${top?.k}/${top?.l}/${run.sens}`;
+  if (sig !== stripSig) { stripSig = sig; paint($('p-bars'), [...Array(40 - run.night.strip.length).fill(-100), ...run.night.strip.map((x) => x.l)], 40); }
+  if (!$('dark').hidden) {
+    if (a || broken) light(); // une alarme rallume l'écran
+    $('dark-dot').dataset.s = live ? 'ok' : 'wait';
+    text('dark-clock', clock(Date.now()));
+    text('dark-text', `${live ? (run.muted ? 'Son coupé, alertes actives' : "J'écoute la chambre") : 'Recherche de la chambre'}\nTouche pour rallumer`);
+  }
 
   const w = [];
   if (run.blocked || !run.sounds?.ok) w.push("Le son est bloqué par le téléphone : touche l'écran pour le remettre.");
@@ -637,7 +753,7 @@ function splash(then) {
 if (window.top !== window.self) {
   document.body.textContent = "Ouvre cette appli directement, pas à l'intérieur d'un autre site.";
 } else {
-  splash(() => { if (!readLink()) home(); });
+  splash(() => { if (!readLink()) home(); checkAlarm(); syncPush(); });
   account.sync().then((x) => {
     if (!x || run) return;
     const before = code;

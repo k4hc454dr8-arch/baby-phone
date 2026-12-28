@@ -1,7 +1,7 @@
 // Toujours la version en ligne si possible ; sinon la copie gardée sur le téléphone.
-const CACHE = 'copie-test-v2';
+const CACHE = 'copie-test-v3';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/account.js', 'js/scan.js', 'vendor/jsqr.mjs', 'fonts/gabarito.woff2', 'js/config.js', 'js/crypto.js', 'js/mqtt.js', 'js/signal.js',
-  'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'js/siren.js', 'js/alert.js', 'js/talk.js', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/wake.js', 'js/baby.js', 'js/parent.js', 'js/sound.js', 'js/siren.js', 'js/alert.js', 'js/talk.js', 'js/push.js', 'js/night.js', 'vendor/qrcode.mjs', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -24,5 +24,21 @@ self.addEventListener('fetch', (e) => {
     } catch {
       return (await saved()) || (e.request.mode === 'navigate' && await cache.match('./')) || Response.error();
     }
+  })());
+});
+
+// Alerte envoyée par le serveur. Il faut toujours l'afficher, sinon l'iPhone retire l'autorisation.
+self.addEventListener('push', (e) => {
+  e.waitUntil((async () => {
+    await self.registration.showNotification('Alarme Baby Phone', { body: "L'écoute est coupée. Va voir le bébé.", icon: 'icons/icon-192.png', silent: false });
+    await (await caches.open('etat-test')).put(new URL('alarme-marque', self.registration.scope).href, new Response(String(Date.now())));
+  })());
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const mine = all.find((c) => c.url.startsWith(self.registration.scope));
+    if (mine) await mine.focus(); else await self.clients.openWindow('./');
   })());
 });
