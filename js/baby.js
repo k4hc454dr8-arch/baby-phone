@@ -122,7 +122,7 @@ export class Baby {
       const p = this.peers.get(m.pid);
       if (!p) {
         // La chambre retient le relais du premier parent et le passe à un 2e parent qui ne l'a pas.
-        this.relay = cleanRelay(m.relay) ?? this.relay ?? null;
+        this.relay = cleanRelay(m.relay) ?? this.own ?? this.relay ?? null;
         await this._invite(m.pid, this.relay);
       }
       else if (p.offer && p.pc.signalingState === 'have-local-offer') this.signal.send(p.offer);
@@ -175,6 +175,7 @@ export class Baby {
     try { p?.pc.close(); } catch { /* déjà fermé */ }
   }
 
+  useRelay(r) { this.own = r; }
   wake() { this.signal?.wake(); this.ctx?.resume().catch(() => {}); }
 
   stop() {

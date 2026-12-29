@@ -38,6 +38,7 @@ const WHY = {
   locked: "Trop d'essais. Attends 15 minutes, ou choisis un nouveau mot de passe par e-mail.",
   slow: "Trop d'essais depuis cette connexion Internet. Réessaie plus tard.",
   full: "Les inscriptions sont fermées pour l'instant.",
+  relay: 'Relais indisponible pour le moment.',
   form: 'Vérifie les informations saisies.',
   link: 'Ce lien a expiré ou a déjà servi. Demande-en un nouveau.',
   out: 'Tu as été déconnecté. Reconnecte-toi.',
@@ -105,6 +106,8 @@ export class Account {
   async save(content) {
     if (this.in) await call({ a: 'vault', t: this.store.get('token'), vault: await seal(this.store.get('lock'), content) });
   }
+  // Accès au relais, donné par le serveur : { relay, until }.
+  relay() { return call({ a: 'relay', t: this.store.get('token') }); }
   async password(old, fresh, content) {
     const { email } = this.me;
     const a = await derive(email, old);

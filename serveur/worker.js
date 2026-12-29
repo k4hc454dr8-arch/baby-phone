@@ -242,6 +242,29 @@ export class Account extends DurableObject {
     return { ok: true, t: await this.open(id), me: this.me(a), vault: m.vault, alert: a.alert };
   }
 
+  // Accès au relais, pour les comptes connectés seulement. Valable 48 h, puis il s'éteint tout seul.
+  async relay() {
+    const st = this.ctx.storage;
+    const now = Date.now();
+    const old = await st.get('turn');
+    if (old && old.until - now > 129600000) return old; // encore 36 h : assez pour une nuit
+    const left = old && old.until - now > 3600000 ? old : null;
+    if (!this.env.TURN_ID || !this.env.TURN_KEY) return left;
+    try {
+      const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${this.env.TURN_ID}/credentials/generate-ice-servers`, {
+        method: 'POST', headers: { authorization: `Bearer ${this.env.TURN_KEY}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ttl: 172800 }), signal: AbortSignal.timeout(8000),
+      });
+      if (!r.ok) { console.log('relais', r.status); return left; }
+      const s = (await r.json()).iceServers?.find((x) => x.username && x.credential);
+      if (!s) return left;
+      const urls = [s.urls].flat().filter((u) => !/:5349|:443\?transport=udp/.test(u)).slice(0, 4);
+      const fresh = { relay: { urls, username: s.username, credential: s.credential }, until: now + 172800000 };
+      await st.put('turn', fresh);
+      return fresh;
+    } catch (e) { console.log('relais', String(e)); return left; }
+  }
+
   async act(secret, m) {
     const st = this.ctx.storage;
     const a = await st.get('a');
@@ -250,6 +273,10 @@ export class Account extends DurableObject {
     if (!a || !list.some((x) => x.h === h && x.until > Date.now())) return { ok: false, e: 'out' };
     if (m.a === 'me') return { ok: true, me: this.me(a), vault: a.vault, alert: a.alert };
     if (m.a === 'logout') { await st.put('s', list.filter((x) => x.h !== h)); return { ok: true }; }
+    if (m.a === 'relay') {
+      const r = await this.relay();
+      return r ? { ok: true, ...r } : { ok: false, e: 'relay' };
+    }
     if (m.a === 'vault') {
       if (!isVault(m.vault)) return { ok: false, e: 'form' };
       await st.put('a', { ...a, vault: m.vault });

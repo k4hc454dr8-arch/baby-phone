@@ -82,6 +82,7 @@ $('tab-set').onclick = () => settings();
 // L'écran qui convient selon ce que ce téléphone sait déjà.
 function home() {
   if (!code) root('s-welcome'); else if (!role) askRole(); else ready();
+  fetchRelay();
 }
 
 // --- Connexion et inscription ---
@@ -221,6 +222,7 @@ function place(r) {
   }
   setRole(r);
   ready();
+  fetchRelay();
 }
 $('go-parent').onclick = () => place('p');
 $('go-baby').onclick = () => place('b');
@@ -335,7 +337,7 @@ function settings() {
   $('set-parent').hidden = role === 'b';
   $('set-sens').value = readSens();
   text('set-notif-now', store.get('push') === '1' ? 'Activées' : 'À activer');
-  text('set-relay-now', readRelay() ? 'Enregistré' : 'Aucun');
+  text('set-relay-now', autoRelay() ? 'Automatique' : readRelay() ? 'Enregistré' : 'Aucun');
   root('s-settings');
 }
 $('set-account').onclick = () => {
@@ -419,7 +421,7 @@ $('del').onsubmit = (e) => {
 };
 function wipe() {
   if (store.get('push') === '1') disable().catch(() => {});
-  for (const k of ['relay', 'alert', 'linked', 'log', 'push', 'nights', 'trial']) store.set(k, '');
+  for (const k of ['relay', 'auto', 'alert', 'linked', 'log', 'push', 'nights', 'trial']) store.set(k, '');
   setCode(null);
   setRole(null);
   home();
@@ -489,8 +491,9 @@ $('ready-go').onclick = async () => {
   run = mine;
   history.pushState({ id: 's-ready' }, ''); // le bouton « retour » ne doit pas fermer l'écoute
   try {
-    if (role === 'p') { mine.relayAccess = readRelay(); mine.alertKey = cleanKey(store.get('alert')); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.night = new Night(store); clearAlarm(); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); drawSens(readSens()); }
+    if (role === 'p') { mine.relayAccess = anyRelay(); mine.alertKey = cleanKey(store.get('alert')); mine.sens = readSens(); mine.log = readLog(); mine.onNote = (l) => store.set('log', JSON.stringify(l)); mine.night = new Night(store); clearAlarm(); mine.mode = store.get('mode') || (isApple ? 'balise' : 'web'); setMute(false); drawSens(readSens()); }
     const started = mine.start(code);
+    fetchRelay();
     wakeOk = true;
     wake = new Wake((ok) => { wakeOk = ok; });
     wake.start();
@@ -625,10 +628,29 @@ $('p-test').onclick = () => {
 $('p-ack').onclick = () => run?.acknowledge?.();
 document.addEventListener('pointerup', () => run?.touch?.());
 
+// Relais donné par le serveur aux téléphones connectés à un compte. Le relais collé à la main ne sert plus que de secours.
+function autoRelay() {
+  try { const x = JSON.parse(store.get('auto') || 'null'); return x?.until - Date.now() > 3600000 ? cleanRelay(x.relay) : null; } catch { return null; }
+}
+const anyRelay = () => autoRelay() ?? readRelay();
+let asking = false;
+async function fetchRelay() {
+  if (!account.in || asking) return;
+  let until = 0;
+  try { until = JSON.parse(store.get('auto') || 'null')?.until ?? 0; } catch { /* illisible : on redemande */ }
+  if (autoRelay() && until - Date.now() > 86400000) { run?.useRelay?.(autoRelay()); return; }
+  asking = true;
+  try {
+    const { relay, until: end } = await account.relay();
+    if (cleanRelay(relay) && account.in) { store.set('auto', JSON.stringify({ relay, until: end })); run?.useRelay?.(cleanRelay(relay)); }
+  } catch { /* on réessaie pendant l'écoute */ } finally { asking = false; }
+}
+setInterval(() => { if (run) fetchRelay(); }, 20000);
+
 function readRelay() { try { return cleanRelay(JSON.parse(store.get('relay') || 'null')); } catch { return null; } }
 $('ready-relay').onclick = () => {
   $('relay-in').value = $('relay-pw').value = '';
-  text('relay-state', readRelay() ? 'Un relais est déjà enregistré.' : '');
+  text('relay-state', autoRelay() ? "Le relais est automatique : tu n'as rien à coller." : readRelay() ? 'Un relais est déjà enregistré.' : '');
   $('relay-del').hidden = !readRelay();
   open('s-relay');
 };
@@ -654,7 +676,7 @@ function readLog() {
     return Array.isArray(l) ? l.filter((x) => Number.isFinite(x?.at) && typeof x.text === 'string').slice(0, 120) : [];
   } catch { return []; }
 }
-$('p-relay').onclick = () => { halt(); $('ready-relay').click(); };
+$('p-relay').onclick = () => { halt(); if (account.in) $('ready-relay').click(); else { tab('mail'); open('s-login'); } };
 $('p-unlock').onclick = () => { if (run instanceof Parent) run.unlock(); };
 
 const hour = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -709,8 +731,9 @@ function drawParent() {
   if (run.blocked || !run.sounds?.ok) w.push("Le son est bloqué par le téléphone : touche l'écran pour le remettre.");
   if (run.sleptAt && Date.now() - run.sleptAt < 60000) w.push("L'écoute s'est arrêtée pendant que le téléphone était en veille ou sur une autre appli.");
   if (!live && !run.signal?.online) w.push('Pas de connexion Internet, ou service de liaison injoignable.');
-  else if (!live && run.diag.fails > 0) w.push(run.relayAccess ? "La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Je continue d'essayer."
-    : "La chambre répond, mais ton Wi-Fi bloque la liaison directe, et le relais n'est pas enregistré sur ce téléphone.");
+  else if (!live && run.diag.fails > 0) w.push(run.hasRelay ? "La chambre répond, mais les deux téléphones n'arrivent pas à se joindre. Je continue d'essayer."
+    : account.in ? "La chambre répond, mais ton Wi-Fi bloque la liaison directe, et le relais n'est pas disponible. Je continue d'essayer."
+      : 'La chambre répond, mais ton Wi-Fi bloque la liaison directe. Connecte-toi à ton compte sur ce téléphone pour la débloquer.');
   else if (run.state === 'search') w.push("Vérifie que l'appli est démarrée dans la chambre et que le repère est le même sur les deux écrans.");
   if (live && run.visible === false) w.push("L'appli n'est plus au premier plan dans la chambre : le son peut se couper.");
   if (live && run.lowBattery) w.push('Batterie faible dans la chambre, et chargeur non branché.');
@@ -718,7 +741,8 @@ function drawParent() {
   text('p-warn', w.join('\n'));
   const d = run.diag;
   $('p-mode').hidden = !live;
-  $('p-relay').hidden = live || !run.diag.fails || Boolean(run.relayAccess);
+  $('p-relay').hidden = live || !run.diag.fails || run.hasRelay;
+  text('p-relay', account.in ? 'Ajouter le relais' : 'Me connecter à mon compte');
   $('p-unlock').hidden = live || !run.diag.fails || Boolean(run.key);
   text('p-diag', live ? `${run.relay ? 'Par relais' : 'En direct'} · son reçu ${run.heard} dB · lecture ${run.mode === 'web' ? 'A' : 'B'} · ${run.sounds.ctx.state}` : `Repère ${run.signal?.mark ?? '…'} · ${run.signal?.services ?? 'ehm'} · offres ${d.offers} · échecs ${d.fails} · ${d.mine}/${d.theirs} · box ${d.box} · ${d.ice}`);
 
@@ -758,7 +782,7 @@ function splash(then) {
 if (window.top !== window.self) {
   document.body.textContent = "Ouvre cette appli directement, pas à l'intérieur d'un autre site.";
 } else {
-  splash(() => { if (!readLink()) home(); checkAlarm(); syncPush(); });
+  splash(() => { if (!readLink()) home(); checkAlarm(); syncPush(); fetchRelay(); });
   account.sync().then((x) => {
     if (!x || run) return;
     const before = code;

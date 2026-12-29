@@ -75,6 +75,14 @@ export class Parent {
     this.caller = setInterval(call, T.callEvery);
   }
 
+  // Le relais peut arriver après le début de l'écoute : on réessaie tout de suite avec lui.
+  useRelay(r) {
+    const first = !this.relayAccess;
+    this.relayAccess = r;
+    if (first && this.pid && this.state !== 'live' && !this.stopped) { this.note('Relais reçu'); this._attempt(); }
+  }
+  get hasRelay() { return Boolean(this.relayAccess || this.lent); }
+
   _hangup() {
     clearInterval(this.caller);
     this.talk.close();
@@ -99,6 +107,7 @@ export class Parent {
     this.attemptAt = Date.now();
     const pid = this.pid;
     const relay = this.relayAccess ?? cleanRelay(m.relay);
+    this.lent = relay; // prêté par la chambre si ce téléphone n'en a pas
     const pc = new RTCPeerConnection(iceConfig(relay));
     this.pc = pc;
     pc.oniceconnectionstatechange = () => {

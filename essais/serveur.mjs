@@ -8,9 +8,9 @@ const lance = (vite = {}) => new Miniflare({
   modules: true, script: readFileSync(process.argv[2] ?? new URL('../serveur/worker.js', import.meta.url), 'utf8'), compatibilityDate: '2025-06-01',
   durableObjects: { GATE: D('Gate'), ACCOUNT: D('Account'), WATCH: D('Veille') },
   bindings: { SITE: 'https://k', SALT: 's', MAX_ACCOUNTS: '50', DEAD_MS: '40000', AGAIN_MS: '20000', TEST_MS: '10', APP: 'https://k/', RESEND_KEY: 'x', MAIL_FROM: 'a', MAIL_REPLY: 'a', VAPID: cle, VAPID_PUB: 'x', ...vite },
-  outboundService: async (r) => { const u = new URL(r.url); if (u.host === 'api.resend.com') { mails.push(await r.json()); return new Response('{}'); } envois.push(u.host); return new Response('', { status: 201 }); },
+  outboundService: async (r) => { const u = new URL(r.url); if (u.host === 'rtc.live.cloudflare.com') { tours.push([u.pathname, r.headers.get('authorization')]); return Response.json({ iceServers: [{ urls: ['stun:s'] }, { urls: ['turn:t:3478?transport=udp', 'turns:t:5349?transport=tcp', 'turns:t:443?transport=tcp'], username: 'u', credential: 'c' }] }); } if (u.host === 'api.resend.com') { mails.push(await r.json()); return new Response('{}'); } envois.push(u.host); return new Response('', { status: 201 }); },
 });
-const mails = [], envois = [], R = [];
+const mails = [], envois = [], tours = [], R = [];
 const cle = JSON.stringify(await crypto.subtle.exportKey('jwk', (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])).privateKey));
 const ok = (nom, v, info = '') => { R.push(!!v); console.log(v ? 'OK   ' : 'CASSE', nom, v ? '' : JSON.stringify(info)); };
 let mf = lance();
@@ -94,6 +94,13 @@ for (const b of ['null', '[]', '{', '5', '"x"', '', '{"a":"login"}', '{"a":"sign
   const [x, y] = [await p(b, '2.2.2.2'), await p(b, '2.2.2.2', '/')];
   ok(`demande abîmée ${b.slice(0, 24)}`, [x.s, y.s].every((s) => s >= 400 && s < 500), [x, y]);
 }
+
+// --- Relais ---
+await neuf(); a = await inscrit(M, MAISON); ok('relais sans clé : refus propre', (await p({ a: 'relay', t: a.t }, MAISON)).e === 'relay');
+await neuf({ TURN_ID: 'id', TURN_KEY: 'secret' }); a = await inscrit(M, MAISON); r = await p({ a: 'relay', t: a.t }, MAISON);
+ok('relais donné au compte connecté', r.ok && r.relay.username === 'u' && r.relay.urls.length === 2 && r.until > Date.now() + 47 * 36e5, r);
+ok('  la clé ne sort jamais', !JSON.stringify(r).includes('secret') && tours[0][1] === 'Bearer secret'); await p({ a: 'relay', t: a.t }, MAISON); ok('  gardé, pas redemandé à chaque fois', tours.length === 1, tours.length);
+ok('  refusé sans compte', (await p({ a: 'relay', t: a.t.replace(/.$/, (c) => (c === '0' ? '1' : '0')) }, MAISON)).e === 'out' && (await p({ a: 'relay' }, MAISON)).e === 'out');
 
 // --- Alarme ---
 await neuf(); a = await inscrit(M, MAISON); const K = a.alert, dire = (s, x = {}) => p({ k: K, s, ...x }, MAISON, '/');

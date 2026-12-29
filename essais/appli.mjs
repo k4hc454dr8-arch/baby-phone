@@ -32,8 +32,8 @@ const mails = [];
 const mf = new Miniflare({
   modules: true, script: readFileSync(join(ici, 'serveur/worker.js'), 'utf8'), compatibilityDate: '2025-06-01',
   durableObjects: { GATE: D('Gate'), ACCOUNT: D('Account'), WATCH: D('Veille') },
-  bindings: { SITE: BASE, SALT: 's', MAX_ACCOUNTS: '50', DEAD_MS: '40000', AGAIN_MS: '20000', TEST_MS: '10', APP: BASE + '/', RESEND_KEY: 'x', MAIL_FROM: 'a', MAIL_REPLY: 'a' },
-  outboundService: async (r) => { if (r.url.includes('resend')) mails.push(await r.json()); return new Response('{}'); },
+  bindings: { SITE: BASE, SALT: 's', MAX_ACCOUNTS: '50', DEAD_MS: '40000', AGAIN_MS: '20000', TEST_MS: '10', APP: BASE + '/', RESEND_KEY: 'x', MAIL_FROM: 'a', MAIL_REPLY: 'a', TURN_ID: 'id', TURN_KEY: 'x' },
+  outboundService: async (r) => { if (r.url.includes('rtc.live')) return Response.json({ iceServers: [{ urls: ['turn:127.0.0.1:9'], username: 'u', credential: 'c' }] }); if (r.url.includes('resend')) mails.push(await r.json()); return new Response('{}'); },
 });
 const B = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${SON}`, '--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required'] });
 
