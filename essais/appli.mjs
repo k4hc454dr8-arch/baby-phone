@@ -66,7 +66,7 @@ async function tel({ ip = '9.9.9.9', vp = { width: 390, height: 844 }, sw = 'blo
 const ecran = (g) => g.evaluate(() => [...document.querySelectorAll('section')].find((s) => !s.hidden)?.id);
 const vers = (g, id, ms = 15000) => g.waitForSelector('#' + id + ':not([hidden])', { timeout: ms }).then(() => true, () => false);
 const dit = (g, id, t, ms = 20000) => g.waitForFunction(([i, x]) => document.getElementById(i).textContent.includes(x), [id, t], { timeout: ms }).then(() => true, () => false);
-const long = async (g, id, ms) => { await g.locator('#' + id).scrollIntoViewIfNeeded(); const b = await g.locator('#' + id).boundingBox(); await g.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await g.mouse.down(); await wait(ms); return () => g.mouse.up(); };
+const long = async (g, id, ms) => { await g.locator('#' + id).evaluate((e) => e.scrollIntoView({ block: 'center' })); const b = await g.locator('#' + id).boundingBox(); await g.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await g.mouse.down(); await wait(ms); return () => g.mouse.up(); };
 
 async function essai(nom, f) { try { await f(); } catch (e) { ok(nom, false, String(e).slice(0, 300)); } }
 const MDP = 'motdepasse123', M = 'papa@test.fr';

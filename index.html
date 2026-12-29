@@ -210,7 +210,7 @@
     <div class="group" id="set-parent">
       <label class="row"><svg><use href="#i-sound"/></svg><span>Alerte de bruit</span><select id="set-sens" aria-label="Alerte de bruit"></select></label>
       <button class="row" id="set-notif"><svg><use href="#i-bell"/></svg><span>Alertes</span><em id="set-notif-now"></em><svg><use href="#i-next"/></svg></button>
-      <button class="row" id="ready-relay"><svg><use href="#i-link"/></svg><span>Relais de secours</span><em id="set-relay-now"></em><svg><use href="#i-next"/></svg></button>
+      <button class="row" id="ready-relay"><svg><use href="#i-link"/></svg><span>Relais</span><em id="set-relay-now"></em><svg><use href="#i-next"/></svg></button>
     </div>
     <div class="group">
       <button class="row" id="set-about"><svg><use href="#i-info"/></svg><span>Bien utiliser l'appli</span><svg><use href="#i-next"/></svg></button>
@@ -259,13 +259,17 @@
   </section>
 
   <section id="s-relay" hidden>
-    <h1>Relais de secours</h1>
-    <p>Sert quand le Wi-Fi empêche les deux téléphones de se joindre. Colle ici tout le bloc copié sur le site du relais.</p>
+    <h1>Relais</h1>
+    <p>Il fait passer le son quand le Wi-Fi empêche les deux téléphones de se joindre.</p>
+    <p class="on" id="relay-auto" hidden>Automatique, rien à faire</p>
+    <div class="stack" id="relay-form">
+    <p>Pour utiliser un autre relais, colle ici tout le bloc copié sur son site.</p>
     <textarea id="relay-in" rows="7" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Accès du relais"></textarea>
     <label>Mot de passe du relais<input id="relay-pw" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <p class="error" id="relay-state" role="alert"></p>
     <button class="main" id="relay-ok">Enregistrer</button>
     <button class="link bad" id="relay-del" hidden>Supprimer le relais</button>
+    </div>
     <p class="small">Le relais transporte le son chiffré, sans pouvoir l'écouter.</p>
   </section>
 
@@ -312,32 +316,34 @@
     <h1 id="p-state" role="status"></h1>
     <p id="p-info" class="soft"></p>
     <p class="warn" id="p-warn" role="alert"></p>
-    <button class="main alarm" id="p-ack" hidden>J'ai compris, arrêter la sonnerie</button>
     <button class="main" id="p-relay" hidden>Ajouter le relais</button>
     <button class="main alt" id="p-unlock" hidden>Essayer sans relais</button>
     <div class="card slim" id="p-strip">
       <p class="ends"><span>10 dernières minutes</span></p>
       <div class="bars" id="p-bars" aria-hidden="true"><b id="p-line"></b></div>
     </div>
-    <div class="dock">
-      <button class="round" id="p-mute" aria-pressed="false" aria-labelledby="p-mute-t"><svg aria-hidden="true"><use id="p-mute-i" href="#i-sound"/></svg></button>
-      <button class="talk" id="p-talk" aria-pressed="false" aria-labelledby="p-talk-t" disabled><svg aria-hidden="true"><use href="#i-mic"/></svg></button>
-      <button class="round" id="p-dark" aria-labelledby="p-dark-t"><svg aria-hidden="true"><use href="#i-night"/></svg></button>
-      <span id="p-mute-t">Couper le son</span><span id="p-talk-t">Parler</span><span id="p-dark-t">Écran de nuit</span>
-    </div>
-    <p class="small mid" id="p-talk-s" role="status"></p>
+    <button class="hold" id="p-stop"><i></i><span>Rester appuyé pour arrêter</span></button>
     <details class="panel"><summary>Alerte de bruit et alarme</summary>
       <label class="slide" for="p-sens"><span>Alerte de bruit</span><output id="p-sens-out"></output></label>
       <input type="range" id="p-sens" min="0" max="4" step="1">
       <div class="meter" aria-hidden="true"><i id="p-level"></i><b id="p-mark"></b></div>
       <button class="main alt" id="p-test">Tester l'alarme</button>
     </details>
-    <button class="hold" id="p-stop"><i></i><span>Rester appuyé pour arrêter</span></button>
     <details><summary>Détails de la liaison</summary>
       <p class="diag" id="p-diag"></p>
       <button class="link" id="p-mode" hidden>Je n'entends rien : essayer l'autre lecture</button>
       <ol class="log" id="p-log"></ol>
     </details>
+    <div class="base">
+      <button class="main alarm" id="p-ack" hidden>J'ai compris, arrêter la sonnerie</button>
+      <div class="dock">
+        <button class="round" id="p-mute" aria-pressed="false" aria-labelledby="p-mute-t"><svg aria-hidden="true"><use id="p-mute-i" href="#i-sound"/></svg></button>
+        <button class="talk" id="p-talk" aria-pressed="false" aria-labelledby="p-talk-t" disabled><svg aria-hidden="true"><use href="#i-mic"/></svg></button>
+        <button class="round" id="p-dark" aria-labelledby="p-dark-t"><svg aria-hidden="true"><use href="#i-night"/></svg></button>
+        <span id="p-mute-t">Couper le son</span><span id="p-talk-t">Parler</span><span id="p-dark-t">Écran de nuit</span>
+      </div>
+      <p class="small mid" id="p-talk-s" role="status"></p>
+    </div>
     <audio id="p-audio" playsinline></audio>
     <audio id="p-siren" playsinline></audio>
   </section>
@@ -348,6 +354,7 @@
   <button id="tab-set"><svg aria-hidden="true"><use href="#i-gear"/></svg>Réglages</button>
 </nav>
 <noscript>Cette appli a besoin de JavaScript.</noscript>
+<dialog id="ask"><p id="ask-t"></p><button class="main" id="ask-yes"></button><button class="main alt" id="ask-no">Annuler</button></dialog>
 <div id="dark" hidden><p id="dark-clock"></p><span id="dark-dot"></span><p id="dark-text"></p></div>
 </body>
 </html>

@@ -19,15 +19,15 @@ button{cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-se
 svg use{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
 /* Structure */
-#bar{position:sticky;top:0;z-index:5;background:var(--night);display:grid;grid-template-columns:48px 1fr 48px;align-items:center;max-width:480px;margin:auto;padding:calc(6px + env(safe-area-inset-top)) 10px 6px}
+#bar{flex:none;width:100%;display:grid;grid-template-columns:48px 1fr 48px;align-items:center;max-width:480px;margin:auto;padding:calc(6px + env(safe-area-inset-top)) 10px 6px}
 #bar h2{font:600 19px var(--round);text-align:center}
 .icon{width:48px;height:48px;border-radius:50%;display:grid;place-items:center}
 .icon svg{width:26px;height:26px}
-main{max-width:480px;margin:auto;padding:12px 22px calc(28px + env(safe-area-inset-bottom))}
+main{flex:1 1 0;min-height:0;width:100%;max-width:480px;margin:0 auto;overflow-y:auto;overflow-x:clip;overscroll-behavior:contain;padding:14px 22px 24px}
+#bar+main,main{scrollbar-width:none}
 section{display:flex;flex-direction:column;gap:16px;animation:in .16s ease-out}
 @keyframes in{from{opacity:.3}}
-.low{min-height:calc(100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom));justify-content:flex-end}
-.low#s-welcome{min-height:calc(100dvh - 44px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+.low{min-height:100%;justify-content:flex-end}
 .stack{display:flex;flex-direction:column;gap:14px}
 
 /* Lune : la marque de l'appli */
@@ -153,15 +153,15 @@ summary{min-height:46px;padding:11px 0;color:var(--mist);cursor:pointer}
 
 
 /* Onglets */
-#tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;max-width:480px;margin:auto;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#211b3b;border-radius:24px 24px 0 0}
+#tabs{flex:none;width:100%;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;max-width:480px;margin:0 auto;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#211b3b;border-radius:24px 24px 0 0}
 #tabs button{min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--mist);font:600 14px/1.1 var(--round);border-radius:16px}
 #tabs svg{width:26px;height:26px}
 #tabs [aria-current]{color:var(--moon)}
-.tabbed{padding:10px 0 calc(88px + env(safe-area-inset-bottom))}
+.tabbed{padding-top:6px}
 .tabbed>h1{font-size:34px}
 
 /* Accueil */
-#s-ready{min-height:calc(100dvh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+#s-ready{min-height:100%}
 .moon.red .lit{fill:var(--alarm)}
 .hello{display:grid;grid-template-columns:1fr 92px;align-items:center;gap:12px}
 .hello h1{font-size:36px}
@@ -193,7 +193,7 @@ summary{min-height:46px;padding:11px 0;color:var(--mist);cursor:pointer}
 
 /* Écoute */
 .chips{display:flex;justify-content:space-between;gap:10px;min-height:34px}
-.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:17px;background:var(--plum);color:var(--milk);font:600 15px/1.4 var(--round);font-variant-numeric:tabular-nums}
+.chip{white-space:nowrap;display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:17px;background:var(--plum);color:var(--milk);font:600 15px/1.4 var(--round);font-variant-numeric:tabular-nums}
 .chip:empty{display:none}
 .chip[data-s]::before{content:"";width:9px;height:9px;border-radius:50%;background:#8f84b8}
 .chip[data-s=ok]::before{background:var(--calm)}
@@ -222,3 +222,22 @@ html{touch-action:pan-y;overscroll-behavior:none}
 body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,.code,.diag,.log{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 input[type=range]{touch-action:none}
+
+/* L'appli tient dans l'écran : seul le milieu défile, rien ne glisse sous l'heure ni sous les onglets */
+html,body{height:100%;overflow:hidden}
+body{height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#tabs[hidden]+#ask{margin-bottom:auto}
+main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+main:has(+#tabs:not([hidden])){padding-bottom:24px}
+#s-role{padding-top:10px}
+/* Écoute : les boutons restent au même endroit, quoi qu'il s'affiche au-dessus */
+#s-parent{min-height:100%}
+.base{position:sticky;bottom:calc(-24px - env(safe-area-inset-bottom));z-index:2;margin:auto -22px calc(-24px - env(safe-area-inset-bottom));padding:12px 22px calc(10px + env(safe-area-inset-bottom));background:var(--night);display:flex;flex-direction:column;gap:10px}
+.base .main{width:100%}
+#ask{width:min(calc(100% - 44px),400px);border:0;border-radius:28px;padding:24px 20px 20px;background:var(--plum);color:var(--milk)}
+#ask[open]{display:grid;gap:12px}
+#ask::backdrop{background:#0d0a1acc}
+#ask p{font:560 19px/1.35 var(--round);margin-bottom:8px}
+#ask .alt{background:var(--dusk)}
+@media (max-height:720px){.ring{width:min(42vw,160px);margin:4px auto 0}#s-parent,#s-baby{gap:12px}}
+#s-parent>*{scroll-margin-bottom:230px}
