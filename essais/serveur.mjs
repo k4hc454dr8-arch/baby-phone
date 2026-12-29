@@ -102,12 +102,13 @@ ok('adresse d\'alerte inconnue refusée', (await dire('sub', { e: 'https://mecha
 ok('téléphone inscrit aux alertes', (await dire('sub', { e: 'https://web.push.apple.com/x' })).ok === true);
 ok('nouvelles reçues', (await dire('ok', { away: false })).ok === true);
 ok('fin d\'écoute', (await dire('stop')).ok === true);
-await neuf({ DEAD_MS: '600', AGAIN_MS: '300' }); { const { alert } = await inscrit(M, MAISON), dit = (s, x = {}) => p({ k: alert, s, ...x }, MAISON, '/');
+// DEAD_MS assez large : la machine de GitHub met parfois 0,3 s à répondre.
+await neuf({ DEAD_MS: '1800', AGAIN_MS: '300' }); { const { alert } = await inscrit(M, MAISON), dit = (s, x = {}) => p({ k: alert, s, ...x }, MAISON, '/');
   await dit('sub', { e: 'https://web.push.apple.com/x' }); for (let i = 0; i < 5; i++) { await dit('ok', { away: true }); await attends(200); }
   ok('tout va bien : aucune notification', envois.length === 0, envois.length);
   await dit('lost', { away: true }); await attends(250); ok('panne, appli en arrière-plan : notification tout de suite', envois.length === 1, envois.length);
   await attends(500); ok('  puis elle insiste', envois.length >= 2, envois.length); await dit('hush'); await attends(100); let n = envois.length; await attends(900); ok('  « Arrêter l\'alarme » : silence', envois.length === n, [n, envois.length]);
-  await dit('ok', { away: false }); n = envois.length; await attends(450); ok('téléphone à l\'heure : rien', envois.length === n); await attends(600); ok('téléphone du parent éteint : notification', envois.length > n, envois.length);
+  await dit('ok', { away: false }); n = envois.length; await attends(450); ok('téléphone à l\'heure : rien', envois.length === n); await attends(1700); ok('téléphone du parent éteint : notification', envois.length > n, envois.length);
   await attends(3000); ok('  5 rappels, pas plus', envois.length - n === 5, envois.length - n); }
 
 await mf.dispose();
